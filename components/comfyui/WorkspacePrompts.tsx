@@ -37,43 +37,47 @@ function NodeItemActions({ result, block, busy, onSend }: { result: ReturnType<t
 export type WorkspaceCompositionRequest = { id: string; positive: string; negative: string } | { id: string; text: string; channel: 'positive' | 'negative'; block?: PromptBlock };
 type Draft = Partial<SavedPrompt & PromptBlock>;
 const emptyComposition = (): Draft => ({ positivePrompt: '', negativePrompt: '', editor: { ...emptyEditor(), document: { ...makeDocument(), positive: [], negative: [] } } });
-const session: { kind: 'prompt' | 'block'; filters: PromptLibraryFilters; selected: string | null; editing: Draft | null; blockEditing: Draft | null; editingKind: 'prompt' | 'block'; mode: 'browse' | 'details' | 'edit' | 'blockedit'; offset: number } = {
+const createSession = (): { kind: 'prompt' | 'block'; filters: PromptLibraryFilters; selected: string | null; editing: Draft | null; blockEditing: Draft | null; editingKind: 'prompt' | 'block'; mode: 'browse' | 'details' | 'edit' | 'blockedit'; offset: number } => ({
   kind: 'prompt', filters: emptyFilters, selected: null, editing: null, blockEditing: null, editingKind: 'prompt', mode: 'browse', offset: 0,
-};
-export default function WorkspacePrompts({ active, visiblePanel = true, request, onOpenLibrary, onViewSource }: {
-  active: boolean; visiblePanel?: boolean; request: WorkspaceCompositionRequest | null; onOpenLibrary: () => void; onViewSource: (path: string) => void | Promise<void>;
+});
+const sessions = { left: createSession(), right: createSession() };
+export default function WorkspacePrompts({ side = 'left', active, visiblePanel = true, request, onOpenLibrary, onViewSource }: {
+  side?: 'left' | 'right'; active: boolean; visiblePanel?: boolean; request: WorkspaceCompositionRequest | null; onOpenLibrary: () => void; onViewSource: (path: string) => void | Promise<void>;
 }) {
   const { t } = useTranslation();
+  const session = sessions[side];
+  const promptContext = side === 'left' ? 'comfyui' : 'comfyui-right';
+  const blockContext = side === 'left' ? 'comfyui-block' : 'comfyui-block-right';
   const { prompts, blocks, loadLibrary, mutate, error, isLoading } = useSavedPromptStore();
   const { canUseAdvancedPromptLibrary, showProModal } = useFeatureAccess();
   const direct = useSendToComfyUINode();
   const [kind, setKind] = useState<'prompt' | 'block'>(session.kind);
   const [filters, setFilters] = useState(session.filters);
   const [selected, setSelected] = useState(session.selected);
-  const [editing, setEditing] = useState<Draft | null>(() => getDraft('comfyui')?.initial || session.editing || (canUseAdvancedPromptLibrary ? emptyComposition() : { editor: emptyEditor(), positivePrompt: '', negativePrompt: '' }));
-  const [editingKind, setEditingKind] = useState(getDraft('comfyui')?.kind || session.editingKind);
+  const [editing, setEditing] = useState<Draft | null>(() => getDraft(promptContext)?.initial || session.editing || (canUseAdvancedPromptLibrary ? emptyComposition() : { editor: emptyEditor(), positivePrompt: '', negativePrompt: '' }));
+  const [editingKind, setEditingKind] = useState(getDraft(promptContext)?.kind || session.editingKind);
   const [mode, setMode] = useState<typeof session.mode>(session.mode);
   const [editorKey, setEditorKey] = useState(0);
-  const [blockEditing, setBlockEditing] = useState<Draft | null>(() => getDraft('comfyui-block')?.initial || session.blockEditing);
+  const [blockEditing, setBlockEditing] = useState<Draft | null>(() => getDraft(blockContext)?.initial || session.blockEditing);
   const [blockKey, setBlockKey] = useState(0);
   const [append, setAppend] = useState<Extract<WorkspaceCompositionRequest, { text: string }> | undefined>();
   const [showFilters, setShowFilters] = useState(false);
   const [actionError, setActionError] = useState('');
-  const dirty = useRef(Boolean(getDraft('comfyui')));
+  const dirty = useRef(Boolean(getDraft(promptContext)));
   const onDirty = useCallback((value: boolean) => { dirty.current = value; }, []);
   useEffect(() => { void loadLibrary(); }, [loadLibrary]);
-  useEffect(() => { Object.assign(session, { kind, filters, selected, editing, blockEditing, editingKind, mode }); }, [kind, filters, selected, editing, blockEditing, editingKind, mode]);
+  useEffect(() => { Object.assign(session, { kind, filters, selected, editing, blockEditing, editingKind, mode }); }, [session, kind, filters, selected, editing, blockEditing, editingKind, mode]);
   const all = kind === 'prompt' ? prompts : blocks;
   const visible = useMemo(() => filterItems(all, filters), [all, filters]);
   const item = all.find(entry => entry.id === selected);
   const gate = () => { if (canUseAdvancedPromptLibrary) return true; showProModal('prompt_library_advanced'); return false; };
   const replaceEditor = (draft: Draft, nextKind: 'prompt' | 'block') => {
     if (nextKind === 'block') {
-      if (getDraft('comfyui-block') && !window.confirm(t('integrations.replaceBlockConfirm'))) return false;
-      clearDraft('comfyui-block'); setBlockEditing(draft); setBlockKey(key => key + 1); setMode('blockedit'); return true;
+      if (getDraft(blockContext) && !window.confirm(t('integrations.replaceBlockConfirm'))) return false;
+      clearDraft(blockContext); setBlockEditing(draft); setBlockKey(key => key + 1); setMode('blockedit'); return true;
     }
     if (dirty.current && !window.confirm(t('integrations.replaceDraftConfirm'))) return false;
-    clearDraft('comfyui'); setAppend(undefined); dirty.current = false;
+    clearDraft(promptContext); setAppend(undefined); dirty.current = false;
     setEditing(draft); setEditingKind(nextKind); setEditorKey(key => key + 1); setMode('edit'); return true;
   };
   useEffect(() => {
@@ -145,7 +149,7 @@ export default function WorkspacePrompts({ active, visiblePanel = true, request,
     {mode !== 'details' && <div className="flex flex-wrap items-center gap-2">
       {mode === 'browse' && kind === 'block' && <button className={buttonClass} onClick={() => { if (gate()) replaceEditor({ editor: emptyEditor(), text: '' }, 'block'); }}>{t('promptLibrary.newBlock')}</button>}
       {mode === 'blockedit' && <button className={buttonClass} onClick={() => setMode('browse')}>{t('integrations.backLibrary')}</button>}
-      {getDraft('comfyui-block') && mode === 'browse' && <button className={buttonClass} onClick={() => setMode('blockedit')}>{t('integrations.resumeBlock')}</button>}
+      {getDraft(blockContext) && mode === 'browse' && <button className={buttonClass} onClick={() => setMode('blockedit')}>{t('integrations.resumeBlock')}</button>}
       <button className="ml-auto text-xs text-gray-400 hover:text-gray-100" onClick={onOpenLibrary}>{t('integrations.openLibrary')}</button>
     </div>}
     {direct.panel}
@@ -162,7 +166,7 @@ export default function WorkspacePrompts({ active, visiblePanel = true, request,
     </div>
     {item && <div hidden={mode !== 'details'} className={`min-h-0 flex-1 ${mode === 'details' ? '' : 'hidden'}`}><PromptDetails workspace onSendSelection={text => { setActionError(''); void direct.send(text); }} key={item.id} item={item} onClose={() => setMode('browse')} onEdit={latest => replaceEditor(latest, kind)} onFavorite={favorite} onDuplicate={() => duplicateItem(item)} onRemove={() => removeItem(item)} onPrevious={currentIndex > 0 ? () => navigate(-1) : undefined} onNext={currentIndex >= 0 && currentIndex < visible.length - 1 ? () => navigate(1) : undefined} position={currentIndex >= 0 ? `${currentIndex + 1}/${visible.length}` : undefined} onDuplicates={onOpenLibrary} onViewSource={onViewSource} renderActions={result => <NodeItemActions key={item.id} block={'text' in item ? item : undefined} result={result} busy={direct.busy} onSend={(text, mode) => { setActionError(''); void direct.send(text, mode); }} />} renderSecondaryActions={() => <button className="text-xs text-gray-400 hover:text-accent" onClick={() => 'text' in item ? addBlock(item, 'positive') : useBase(item)}>{t('integrations.useCompose')}</button>} /></div>}
     {mode === 'details' && !item && <p className="text-xs text-gray-400">{t('integrations.itemGone')}</p>}
-    {editing && <div hidden={mode !== 'edit'} className={`min-h-0 flex-1 ${mode === 'edit' ? '' : 'hidden'}`}><PromptEditor key={editorKey} initial={editing} kind={editingKind} compact draftContext="comfyui" appendText={append} onDirty={onDirty} onViewSource={onViewSource} onClose={() => { if (!dirty.current || window.confirm(t('integrations.discardWorkspaceDraftConfirm'))) { clearDraft('comfyui'); setEditing(canUseAdvancedPromptLibrary ? emptyComposition() : { editor: emptyEditor(), positivePrompt: '', negativePrompt: '' }); setEditorKey(key => key + 1); setAppend(undefined); setMode('edit'); dirty.current = false; } }} onSaved={id => { clearDraft('comfyui'); setEditing(null); setAppend(undefined); setKind(editingKind); setSelected(id || null); setMode(id ? 'details' : 'browse'); dirty.current = false; }} renderActions={(result, visible, channel) => <ComfyUITextActions compact sourceChannel={channel} positive={result.positivePrompt} negative={result.negativePrompt} errors={result.errors} active={active && mode === 'edit' && visible} />} /></div>}
-    {blockEditing && <div hidden={mode !== 'blockedit'} className={`min-h-0 flex-1 ${mode === 'blockedit' ? '' : 'hidden'}`}><PromptEditor key={blockKey} initial={blockEditing} kind="block" compact draftContext="comfyui-block" onDirty={() => {}} onViewSource={onViewSource} onClose={() => { if (!getDraft('comfyui-block') || window.confirm(t('integrations.discardBlockEditConfirm'))) { clearDraft('comfyui-block'); setBlockEditing(null); setMode('browse'); } }} onSaved={id => { clearDraft('comfyui-block'); setBlockEditing(null); setKind('block'); setSelected(id || null); setMode(id ? 'details' : 'browse'); }} /></div>}
+    {editing && <div hidden={mode !== 'edit'} className={`min-h-0 flex-1 ${mode === 'edit' ? '' : 'hidden'}`}><PromptEditor key={editorKey} initial={editing} kind={editingKind} compact draftContext={promptContext} appendText={append} onDirty={onDirty} onViewSource={onViewSource} onClose={() => { if (!dirty.current || window.confirm(t('integrations.discardWorkspaceDraftConfirm'))) { clearDraft(promptContext); setEditing(canUseAdvancedPromptLibrary ? emptyComposition() : { editor: emptyEditor(), positivePrompt: '', negativePrompt: '' }); setEditorKey(key => key + 1); setAppend(undefined); setMode('edit'); dirty.current = false; } }} onSaved={id => { clearDraft(promptContext); setEditing(null); setAppend(undefined); setKind(editingKind); setSelected(id || null); setMode(id ? 'details' : 'browse'); dirty.current = false; }} renderActions={(result, visible, channel) => <ComfyUITextActions compact sourceChannel={channel} positive={result.positivePrompt} negative={result.negativePrompt} errors={result.errors} active={active && mode === 'edit' && visible} />} /></div>}
+    {blockEditing && <div hidden={mode !== 'blockedit'} className={`min-h-0 flex-1 ${mode === 'blockedit' ? '' : 'hidden'}`}><PromptEditor key={blockKey} initial={blockEditing} kind="block" compact draftContext={blockContext} onDirty={() => {}} onViewSource={onViewSource} onClose={() => { if (!getDraft(blockContext) || window.confirm(t('integrations.discardBlockEditConfirm'))) { clearDraft(blockContext); setBlockEditing(null); setMode('browse'); } }} onSaved={id => { clearDraft(blockContext); setBlockEditing(null); setKind('block'); setSelected(id || null); setMode(id ? 'details' : 'browse'); }} /></div>}
   </section>;
 }

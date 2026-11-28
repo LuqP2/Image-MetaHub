@@ -378,3 +378,31 @@ it.each(['existing', 'new'] as const)('restores a clean %s block editor and clea
   expect(await screen.findByRole('button', { name: 'Open Lighting' })).toBeTruthy();
   expect(mocks.mutate).not.toHaveBeenCalled();
 });
+
+it('keeps the two Workspace prompt composers and their drafts independent', async () => {
+  const props = { active: true, request: null, onOpenLibrary: vi.fn(), onViewSource: vi.fn() };
+  clearDraft('comfyui-right');
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+  try {
+    const { unmount } = render(<>
+      <section aria-label="Left"><WorkspacePrompts side="left" {...props} /></section>
+      <section aria-label="Right"><WorkspacePrompts side="right" {...props} /></section>
+    </>);
+    await act(async () => {});
+    for (const [label, value] of [['Left', 'draft on the left'], ['Right', 'draft on the right']]) {
+      const panel = within(screen.getByRole('region', { name: label }));
+      fireEvent.click(panel.getByRole('button', { name: 'Compose', exact: true }));
+      fireEvent.click(panel.getByRole('button', { name: 'Add prompt text' }));
+      fireEvent.change(panel.getAllByRole('textbox', { name: /positive part/ }).at(-1)!, { target: { value } });
+    }
+    expect(getDraft('comfyui')?.draft.editor?.document?.positive.at(-1)?.text).toBe('draft on the left');
+    expect(getDraft('comfyui-right')?.draft.editor?.document?.positive.at(-1)?.text).toBe('draft on the right');
+    fireEvent.click(within(screen.getByRole('region', { name: 'Right' })).getByRole('button', { name: 'Clear', exact: true }));
+    expect(getDraft('comfyui-right')).toBeNull();
+    expect(getDraft('comfyui')?.draft.editor?.document?.positive.at(-1)?.text).toBe('draft on the left');
+    unmount();
+  } finally {
+    confirm.mockRestore();
+    clearDraft('comfyui-right');
+  }
+});

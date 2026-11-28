@@ -200,11 +200,6 @@ interface PendingWatchedRemovalCacheDelta {
 
 const getImageTimestamp = (image: IndexedImage): number => image.contentModifiedMs ?? image.lastModified ?? 0;
 
-const areStringArraysEqual = (left: string[] | null, right: string[]): boolean =>
-  Array.isArray(left) &&
-  left.length === right.length &&
-  left.every((value, index) => value === right[index]);
-
 const sortImagesNewestFirst = (images: IndexedImage[]): IndexedImage[] =>
   [...images].sort((a, b) => getImageTimestamp(b) - getImageTimestamp(a) || a.name.localeCompare(b.name));
 
@@ -618,8 +613,6 @@ export default function App() {
   const [isComfyUIGenerateModalOpen, setIsComfyUIGenerateModalOpen] = useState(false);
   const [selectedImageForGeneration, setSelectedImageForGeneration] = useState<IndexedImage | null>(null);
   const [comfyUIWorkspaceImageId, setComfyUIWorkspaceImageId] = useState<string | null>(null);
-  const [comfyUIWorkspaceNavigationImageIds, setComfyUIWorkspaceNavigationImageIds] = useState<string[] | null>(null);
-  const [comfyUIWorkspaceDirectoryId, setComfyUIWorkspaceDirectoryId] = useState<string>('');
   const [comfyUIWorkspaceWorkflowLoadRequest, setComfyUIWorkspaceWorkflowLoadRequest] = useState<ComfyUIWorkflowLoadRequest | null>(null);
   const [comfyUIWorkspaceApplyLibraryFilters, setComfyUIWorkspaceApplyLibraryFilters] = useState(() => {
     if (typeof window === 'undefined') {
@@ -639,7 +632,6 @@ export default function App() {
   openImageModalsRef.current = openImageModals;
   const activeImageModalIdRef = useRef(activeImageModalId);
   activeImageModalIdRef.current = activeImageModalId;
-  const comfyUIWorkspaceModalIdRef = useRef<string | null>(null);
   const [findSimilarState, setFindSimilarState] = useState<FindSimilarState | null>(null);
   const [findSimilarGridFilter, setFindSimilarGridFilter] = useState<FindSimilarGridFilterState | null>(null);
   const [modelPromptPickerState, setModelPromptPickerState] = useState<{
@@ -2710,17 +2702,9 @@ export default function App() {
     openBatchExportModal();
   }, [openBatchExportModal]);
 
-  const handleOpenComfyUIWorkspace = useCallback((image?: IndexedImage | null, navigationImages?: IndexedImage[]) => {
+  const handleOpenComfyUIWorkspace = useCallback((image?: IndexedImage | null) => {
     setComfyUIWorkspaceWorkflowLoadRequest(null);
-    if (image) {
-      setComfyUIWorkspaceImageId(image.id);
-      setComfyUIWorkspaceDirectoryId('');
-    }
-    if (navigationImages && navigationImages.length > 0) {
-      setComfyUIWorkspaceNavigationImageIds(navigationImages.map((item) => item.id));
-    } else if (image) {
-      setComfyUIWorkspaceNavigationImageIds([image.id]);
-    }
+    if (image) setComfyUIWorkspaceImageId(image.id);
     setLibraryView('comfyui');
   }, []);
 
@@ -2751,23 +2735,13 @@ export default function App() {
     setActiveImageModalId((current) => (current === modalId ? null : current));
   }, [handleOpenImageEditor]);
 
-  const openComfyUIWorkflowInWorkspace = useCallback((
-    image: IndexedImage,
-    navigationImages?: IndexedImage[],
-    preferNewTab = true,
-  ) => {
-    const navigationImageIds = navigationImages && navigationImages.length > 0
-      ? navigationImages.map((item) => item.id)
-      : [image.id];
-
+  const openComfyUIWorkflowInWorkspace = useCallback((image: IndexedImage) => {
     setComfyUIWorkspaceImageId(image.id);
-    setComfyUIWorkspaceDirectoryId('');
-    setComfyUIWorkspaceNavigationImageIds(navigationImageIds);
     setComfyUIWorkspaceWorkflowLoadRequest({
       id: Date.now(),
       imageId: image.id,
       title: image.name,
-      preferNewTab,
+      preferNewTab: true,
     });
     setLibraryView('comfyui');
   }, []);
@@ -2775,9 +2749,8 @@ export default function App() {
   const handleOpenComfyUIWorkflowFromImageModal = useCallback((
     modalId: string,
     image: IndexedImage,
-    navigationImages?: IndexedImage[],
   ) => {
-    openComfyUIWorkflowInWorkspace(image, navigationImages, true);
+    openComfyUIWorkflowInWorkspace(image);
     suppressSelectedImageModalOpenRef.current = image.id;
     setSelectedImage(image);
     setOpenImageModals((current) => current.filter((modal) => modal.modalId !== modalId));
@@ -2786,8 +2759,6 @@ export default function App() {
 
   useEffect(() => {
     if (libraryView !== 'comfyui') {
-      setComfyUIWorkspaceNavigationImageIds(null);
-      comfyUIWorkspaceModalIdRef.current = null;
       return;
     }
 
@@ -3115,39 +3086,15 @@ export default function App() {
       return;
     }
 
-    const currentWorkspaceImage = comfyUIWorkspaceImageId ? imageLookup.get(comfyUIWorkspaceImageId) ?? null : null;
-    const shouldIgnoreDirectoryScope = Boolean(
-      comfyUIWorkspaceDirectoryId &&
-      currentWorkspaceImage &&
-      currentWorkspaceImage.directoryId !== comfyUIWorkspaceDirectoryId
-    );
-
-    if (shouldIgnoreDirectoryScope) {
-      setComfyUIWorkspaceDirectoryId('');
-    }
-
-    const effectiveDirectoryId = shouldIgnoreDirectoryScope ? '' : comfyUIWorkspaceDirectoryId;
-    const scopedImages = effectiveDirectoryId
-      ? comfyUIWorkspaceSourceImages.filter((image) => image.directoryId === effectiveDirectoryId)
-      : comfyUIWorkspaceSourceImages;
-    const scopedImageIds = scopedImages.map((image) => image.id);
-
-    setComfyUIWorkspaceNavigationImageIds((current) =>
-      areStringArraysEqual(current, scopedImageIds) ? current : scopedImageIds
-    );
-    setComfyUIWorkspaceImageId((current) => {
-      if (current && scopedImageIds.includes(current)) {
-        return current;
-      }
-
+    setComfyUIWorkspaceImageId(current => {
+      if (current && imageLookup.has(current)) return current;
       const preferredImage =
-        (previewImage && scopedImageIds.includes(previewImage.id) ? previewImage : null) ||
-        (selectedImage && scopedImageIds.includes(selectedImage.id) ? selectedImage : null) ||
-        scopedImages[0];
-
+        (previewImage && imageLookup.get(previewImage.id)) ||
+        (selectedImage && imageLookup.get(selectedImage.id)) ||
+        comfyUIWorkspaceSourceImages[0];
       return preferredImage?.id ?? null;
     });
-  }, [comfyUIWorkspaceDirectoryId, comfyUIWorkspaceImageId, comfyUIWorkspaceSourceImages, imageLookup, libraryView, previewImage, selectedImage]);
+  }, [comfyUIWorkspaceSourceImages, imageLookup, libraryView, previewImage, selectedImage]);
 
   const editorImage = editorImageId ? imageLookup.get(editorImageId) ?? null : null;
   const editorNavigationImages = useMemo(() => {
@@ -3332,72 +3279,25 @@ export default function App() {
     previewImage,
     selectedImage,
   ]);
-  const comfyUIWorkspaceNavigationImages = useMemo(() => {
-    const imageIds = comfyUIWorkspaceNavigationImageIds ?? (comfyUIWorkspaceImage ? [comfyUIWorkspaceImage.id] : []);
-    const resolvedImages = imageIds
-      .map((imageId) => imageLookup.get(imageId) ?? null)
-      .filter((candidate): candidate is IndexedImage => Boolean(candidate));
-
-    const nextImages = comfyUIWorkspaceImage && !resolvedImages.some((candidate) => candidate.id === comfyUIWorkspaceImage.id)
-      ? [comfyUIWorkspaceImage, ...resolvedImages]
-      : resolvedImages;
-
-    return sortImagesNewestFirst(nextImages);
-  }, [comfyUIWorkspaceImage, comfyUIWorkspaceNavigationImageIds, imageLookup]);
-  useEffect(() => {
-    if (libraryView !== 'comfyui' || !comfyUIWorkspaceModalIdRef.current) {
-      return;
-    }
-
-    const modalId = comfyUIWorkspaceModalIdRef.current;
-    const navigationImageIds = comfyUIWorkspaceNavigationImages.map((image) => image.id);
-    setOpenImageModals((current) => {
-      const targetModal = current.find((modal) => modal.modalId === modalId);
-      if (
-        !targetModal ||
-        targetModal.navigationSource !== 'comfyui' ||
-        !navigationImageIds.includes(targetModal.imageId) ||
-        areStringArraysEqual(targetModal.navigationImageIds, navigationImageIds)
-      ) {
-        return current;
-      }
-
-      return current.map((modal) =>
-        modal.modalId === modalId ? { ...modal, navigationImageIds } : modal
-      );
-    });
-  }, [comfyUIWorkspaceNavigationImages, libraryView]);
-  const handleComfyUIWorkspaceDirectoryChange = useCallback((directoryId: string | null) => {
-    const nextDirectoryId = directoryId || '';
-    setComfyUIWorkspaceDirectoryId(nextDirectoryId);
-
-    const nextImages = nextDirectoryId
-      ? comfyUIWorkspaceSourceImages.filter((candidate) => candidate.directoryId === nextDirectoryId)
-      : comfyUIWorkspaceSourceImages;
-
-    const nextImageIds = nextImages.map((candidate) => candidate.id);
-    setComfyUIWorkspaceNavigationImageIds((current) =>
-      areStringArraysEqual(current, nextImageIds) ? current : nextImageIds
-    );
-    setComfyUIWorkspaceImageId(nextImages[0]?.id ?? null);
-  }, [comfyUIWorkspaceSourceImages]);
+  const comfyUIWorkspaceNavigationImages = useMemo(
+    () => libraryView === 'comfyui' ? sortImagesNewestFirst(safeImages) : [],
+    [libraryView, safeImages],
+  );
+  const comfyUIWorkspaceFilteredImages = useMemo(
+    () => libraryView === 'comfyui' ? sortImagesNewestFirst(displayImages) : [],
+    [libraryView, displayImages],
+  );
   const handleComfyUIWorkspaceApplyLibraryFiltersChange = useCallback((applyFilters: boolean) => {
     setComfyUIWorkspaceApplyLibraryFilters(applyFilters);
     window.localStorage.setItem(COMFYUI_WORKSPACE_APPLY_FILTERS_STORAGE_KEY, String(applyFilters));
   }, []);
-  const handleComfyUIWorkspaceViewFullMetadata = useCallback((image: IndexedImage) => {
+  const handleComfyUIWorkspaceViewFullMetadata = useCallback((image: IndexedImage, panelImages: IndexedImage[]) => {
     setComfyUIWorkspaceImageId(image.id);
-    const navigationImageIds = comfyUIWorkspaceNavigationImages.length > 0
-      ? comfyUIWorkspaceNavigationImages.map((candidate) => candidate.id)
-      : [image.id];
+    const navigationImageIds = panelImages.length ? panelImages.map(candidate => candidate.id) : [image.id];
     const reusedModalId = reuseImageViewer({ imageId: image.id, navigationImageIds, navigationSource: 'comfyui' });
-    if (reusedModalId) {
-      comfyUIWorkspaceModalIdRef.current = reusedModalId;
-      return;
-    }
+    if (reusedModalId) return;
     const existing = openImageModals.find((modal) => modal.imageId === image.id);
     if (existing) {
-      comfyUIWorkspaceModalIdRef.current = existing.modalId;
       setOpenImageModals((current) =>
         current.map((modal) =>
           modal.modalId === existing.modalId
@@ -3410,7 +3310,6 @@ export default function App() {
     }
 
     const modalId = `image-modal-${Date.now()}-${image.id}`;
-    comfyUIWorkspaceModalIdRef.current = modalId;
     setOpenImageModals((current) => {
       const highestZIndex = current.length > 0 ? Math.max(...current.map((modal) => modal.zIndex)) : 59;
       const host = resolveViewerHost();
@@ -3435,7 +3334,7 @@ export default function App() {
     setActiveImageModalId(modalId);
     suppressSelectedImageModalOpenRef.current = image.id;
     setSelectedImage(image);
-  }, [beginModalOpenFlow, comfyUIWorkspaceNavigationImages, handleActivateImageModal, openImageModals, resolveViewerHost, reuseImageViewer, setSelectedImage]);
+  }, [beginModalOpenFlow, handleActivateImageModal, openImageModals, resolveViewerHost, reuseImageViewer, setSelectedImage]);
   const comfyUIWorkspaceDirectoryPathByImageId = useMemo(() => {
     const paths: Record<string, string> = {};
 
@@ -3892,7 +3791,7 @@ export default function App() {
           }
           case 'open-comfyui': {
             const image = requireImage(viewerCommand.imageId);
-            handleOpenComfyUIWorkflowFromImageModal(session.modalId, image, resolveModalNavigationImages(session));
+            handleOpenComfyUIWorkflowFromImageModal(session.modalId, image);
             await api.imageViewerWindowAction({ sessionId, action: 'close' });
             await api.imageViewerWindowAction({ sessionId, action: 'focus-main' });
             break;
@@ -4304,7 +4203,7 @@ export default function App() {
           onOpenDroppedImageInComfyUI={(imageId) => {
             const image = imageLookup.get(imageId);
             if (image) {
-              openComfyUIWorkflowInWorkspace(image, displayImages);
+              openComfyUIWorkflowInWorkspace(image);
             }
           }}
         />
@@ -4614,7 +4513,7 @@ export default function App() {
                       setIsComfyUIGenerateModalOpen(true);
                     }}
                     onOpenImageEditor={(image) => handleOpenImageEditor(image, displayImages)}
-                    onOpenComfyUIWorkspace={(image) => handleOpenComfyUIWorkspace(image, displayImages)}
+                    onOpenComfyUIWorkspace={(image) => handleOpenComfyUIWorkspace(image)}
                     onCompare={(images) => {
                       setComparisonImages(images);
                       openComparisonModal();
@@ -4787,7 +4686,7 @@ export default function App() {
                           onFindVisuallySimilar={runVisualSimilar}
                           canFindVisuallySimilar={canFindVisuallySimilar}
                           onOpenImageEditor={(image) => handleOpenImageEditor(image, displayImages)}
-                          onOpenComfyUIWorkspace={(image) => openComfyUIWorkflowInWorkspace(image, displayImages)}
+                          onOpenComfyUIWorkspace={(image) => openComfyUIWorkflowInWorkspace(image)}
                           groupBy={effectiveImageGroupBy}
                           groupSortOrder={imageGroupingSortOrder}
                           clusterByImageId={clusterByImageId}
@@ -4813,7 +4712,7 @@ export default function App() {
                           onFindVisuallySimilar={runVisualSimilar}
                           canFindVisuallySimilar={canFindVisuallySimilar}
                           onOpenImageEditor={(image) => handleOpenImageEditor(image, displayImages)}
-                          onOpenComfyUIWorkspace={(image) => handleOpenComfyUIWorkspace(image, displayImages)}
+                          onOpenComfyUIWorkspace={(image) => handleOpenComfyUIWorkspace(image)}
                           groupBy={effectiveImageGroupBy}
                           groupSortOrder={imageGroupingSortOrder}
                           clusterByImageId={clusterByImageId}
@@ -4898,7 +4797,7 @@ export default function App() {
                         onFindVisuallySimilar={runVisualSimilar}
                         canFindVisuallySimilar={canFindVisuallySimilar}
                         onOpenImageEditor={(image) => handleOpenImageEditor(image, displayImages)}
-                        onOpenComfyUIWorkspace={(image) => handleOpenComfyUIWorkspace(image, displayImages)}
+                        onOpenComfyUIWorkspace={(image) => handleOpenComfyUIWorkspace(image)}
                         groupBy={effectiveImageGroupBy}
                         groupSortOrder={imageGroupingSortOrder}
                         clusterByImageId={clusterByImageId}
@@ -4924,7 +4823,7 @@ export default function App() {
                         onFindVisuallySimilar={runVisualSimilar}
                         canFindVisuallySimilar={canFindVisuallySimilar}
                         onOpenImageEditor={(image) => handleOpenImageEditor(image, displayImages)}
-                        onOpenComfyUIWorkspace={(image) => handleOpenComfyUIWorkspace(image, displayImages)}
+                        onOpenComfyUIWorkspace={(image) => handleOpenComfyUIWorkspace(image)}
                         groupBy={effectiveImageGroupBy}
                         groupSortOrder={imageGroupingSortOrder}
                         clusterByImageId={clusterByImageId}
@@ -4939,6 +4838,7 @@ export default function App() {
                     image={comfyUIWorkspaceImage}
                     directoryPath={comfyUIWorkspaceImage?.directoryId ? directoryPathById.get(comfyUIWorkspaceImage.directoryId) : undefined}
                     navigationImages={comfyUIWorkspaceNavigationImages}
+                    filteredImages={comfyUIWorkspaceFilteredImages}
                     directoryPathByImageId={comfyUIWorkspaceDirectoryPathByImageId}
                     isActive={shouldShowEmbeddedComfyUIView}
                     suspendBrowser={isGeneratingComfyUI}
@@ -4947,8 +4847,6 @@ export default function App() {
                     onViewPromptSource={handleOpenFileFromDeepLink}
                     onOpenSettings={handleOpenGeneratorIntegrations}
                     directories={safeDirectories}
-                    selectedDirectoryId={comfyUIWorkspaceDirectoryId}
-                    onSelectDirectory={handleComfyUIWorkspaceDirectoryChange}
                     applyLibraryFilters={comfyUIWorkspaceApplyLibraryFilters}
                     onApplyLibraryFiltersChange={handleComfyUIWorkspaceApplyLibraryFiltersChange}
                     onInspectImage={(image) => setComfyUIWorkspaceImageId(image.id)}
@@ -4970,7 +4868,7 @@ export default function App() {
                       navigationImages={editorNavigationImages}
                       directoryPath={editorDirectoryPath}
                       onBack={() => setLibraryView('library')}
-                      onOpenComfyUIWorkflow={(image) => openComfyUIWorkflowInWorkspace(image, editorNavigationImages)}
+                      onOpenComfyUIWorkflow={(image) => openComfyUIWorkflowInWorkspace(image)}
                     />
                   ) : (
                     <div className="flex h-full items-center justify-center bg-gray-950 p-8 text-gray-300">
@@ -5088,7 +4986,7 @@ export default function App() {
               handleMinimizeImageModal(modal.modalId);
             }}
             onFindSimilar={(image) => openFindSimilar(image, resolveModalNavigationImages(modal))}
-            onOpenComfyUIWorkflow={(image) => handleOpenComfyUIWorkflowFromImageModal(modal.modalId, image, resolveModalNavigationImages(modal))}
+            onOpenComfyUIWorkflow={(image) => handleOpenComfyUIWorkflowFromImageModal(modal.modalId, image)}
             onOpenImageEditor={(image) => handleOpenImageEditorFromImageModal(modal.modalId, image, resolveModalNavigationImages(modal))}
             onOpenTextureMap={(image) => openTextureMap(modal.image.id, image)}
             onOpenLineageImage={(image) => openLineageImage(modal.image.id, image)}

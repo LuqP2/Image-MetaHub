@@ -1,6 +1,6 @@
 import { useTranslation } from '../../i18n/useTranslation';
-import React, { useId, useState } from 'react';
-import { Bookmark, Box, ChevronLeft, Images } from 'lucide-react';
+import React, { useEffect, useId, useState } from 'react';
+import { Bookmark, Box, ChevronLeft, Images, X } from 'lucide-react';
 import WorkspacePrompts, { type WorkspaceCompositionRequest } from './WorkspacePrompts';
 import WorkspaceModels from './WorkspaceModels';
 import { useFeatureAccess } from '../../hooks/useFeatureAccess';
@@ -13,7 +13,9 @@ const tabs = [
 ] as const;
 type Tab = typeof tabs[number]['id'];
 
-export default function WorkspaceContextPanel({ collapsed, onToggle, active, libraryPanel, onOpenLibrary, onViewSource }: {
+export default function WorkspaceContextPanel({ side = 'left', available = true, collapsed, onToggle, active, libraryPanel, onOpenLibrary, onViewSource }: {
+  side?: 'left' | 'right';
+  available?: boolean;
   collapsed: boolean;
   onToggle: () => void;
   active: boolean;
@@ -23,8 +25,13 @@ export default function WorkspaceContextPanel({ collapsed, onToggle, active, lib
 }) {
   const { t } = useTranslation();
   const id = useId();
-  const [tab, setTab] = useState<Tab>('library');
-  const [visited, setVisited] = useState(new Set<Tab>(['library']));
+  const tabKey = 'image-metahub-comfyui-workspace-tab-' + side;
+  const [tab, setTab] = useState<Tab>(() => {
+    const stored = window.localStorage.getItem(tabKey);
+    return tabs.find(entry => entry.id === stored)?.id ?? (side === 'left' ? 'library' : 'prompt');
+  });
+  const [visited, setVisited] = useState(() => new Set<Tab>([tab]));
+  useEffect(() => { window.localStorage.setItem(tabKey, tab); }, [tab, tabKey]);
   const [composition, setComposition] = useState<WorkspaceCompositionRequest | null>(null);
   const { canUseAdvancedPromptLibrary, showProModal } = useFeatureAccess();
 
@@ -45,7 +52,7 @@ export default function WorkspaceContextPanel({ collapsed, onToggle, active, lib
 
   return <div className="flex h-full min-h-0 flex-col">
     <div className={`flex shrink-0 border-b border-gray-800 ${collapsed ? 'flex-col p-1' : 'items-center gap-1 px-2'}`}>
-      <div role="tablist" aria-label={t('integrations.workspaceTools')} aria-orientation={collapsed ? 'vertical' : 'horizontal'} className={`flex flex-1 ${collapsed ? 'flex-col' : 'min-w-0 items-center'}`}>
+      <div role="tablist" aria-label={t(side === 'left' ? 'integrations.workspace.leftSidebar' : 'integrations.workspace.rightSidebar')} aria-orientation={collapsed ? 'vertical' : 'horizontal'} className={`flex flex-1 ${collapsed ? 'flex-col' : 'min-w-0 items-center'}`}>
         {tabs.map(({ id: value, Icon }, index) => (
           <button key={value} type="button" id={`${id}-tab-${value}`} role="tab" aria-label={t(tabLabels[value])}
             aria-selected={tab === value} aria-controls={`${id}-panel-${value}`}
@@ -62,7 +69,7 @@ export default function WorkspaceContextPanel({ collapsed, onToggle, active, lib
               event.preventDefault();
               const nextTab = tabs[target].id;
               select(nextTab);
-              document.getElementById(`${id}-tab-${nextTab}`)?.focus();
+              if (side === 'left') document.getElementById(`${id}-tab-${nextTab}`)?.focus();
             }}
           >
             <Icon size={14} className="shrink-0" />
@@ -70,18 +77,18 @@ export default function WorkspaceContextPanel({ collapsed, onToggle, active, lib
           </button>
         ))}
       </div>
-      {!collapsed && <button type="button" className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-gray-400 hover:bg-gray-800 focus-visible:outline focus-visible:outline-accent" title={t('integrations.collapseSidebar')} aria-label={t('integrations.collapseSidebar')} onClick={() => {
+      {!collapsed && <button type="button" className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-gray-400 hover:bg-gray-800 focus-visible:outline focus-visible:outline-accent" title={t(side === 'left' ? 'integrations.collapseSidebar' : 'integrations.workspace.closeRightSidebar')} aria-label={t(side === 'left' ? 'integrations.collapseSidebar' : 'integrations.workspace.closeRightSidebar')} onClick={() => {
         onToggle();
-        document.getElementById(`${id}-tab-${tab}`)?.focus();
-      }}><ChevronLeft size={14} /></button>}
+        if (side === 'left') document.getElementById(`${id}-tab-${tab}`)?.focus();
+      }}>{side === 'left' ? <ChevronLeft size={14} /> : <X size={14} />}</button>}
     </div>
     {tabs.map(({ id: value }) => {
-      const visible = !collapsed && tab === value;
+      const visible = available && !collapsed && tab === value;
       return <div key={value} id={`${id}-panel-${value}`} role="tabpanel" aria-labelledby={`${id}-tab-${value}`}
         hidden={!visible} className={visible ? 'min-h-0 flex-1' : 'hidden'}>
         {value === 'library' ? libraryPanel(visible) : visited.has(value) && (value === 'prompt' ?
-          <WorkspacePrompts active={active && visible} visiblePanel={visible} request={composition} onOpenLibrary={onOpenLibrary} onViewSource={onViewSource} /> :
-          <WorkspaceModels active={active && visible} visiblePanel={visible} onAddText={add} />)}
+          <WorkspacePrompts side={side} active={active && visible} visiblePanel={visible} request={composition} onOpenLibrary={onOpenLibrary} onViewSource={onViewSource} /> :
+          <WorkspaceModels side={side} active={active && visible} visiblePanel={visible} onAddText={add} />)}
       </div>;
     })}
   </div>;

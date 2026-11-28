@@ -355,6 +355,8 @@
       "components/ComfyUIWorkspace.tsx",
       "components/comfyui/ComfyUITextActions.tsx",
       "components/comfyui/WorkspaceImageInspector.tsx",
+      "components/comfyui/WorkspaceImagePreview.tsx",
+      "components/comfyui/WorkspaceLibrary.tsx",
       "hooks/useA1111Models.ts",
       "hooks/useComfyUIModels.ts",
       "hooks/useComfyTextFeedback.tsx"
