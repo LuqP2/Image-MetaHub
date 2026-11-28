@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import ComfyUIWorkspace from '../components/ComfyUIWorkspace';
 import type { IndexedImage } from '../types';
 import * as fileIndexer from '../services/fileIndexer';
+import { FileOperations } from '../services/fileOperations';
 import { useImageStore } from '../store/useImageStore';
 import { useSavedPromptStore } from '../store/useSavedPromptStore';
 vi.mock('react-virtualized-auto-sizer', () => ({ default: ({ children }: { children: (size: { width: number; height: number }) => React.ReactNode }) => children({ width: 320, height: 320 }) }));
@@ -429,6 +430,42 @@ describe('ComfyUIWorkspace image viewer entry point', () => {
     expect((button as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(button);
     await waitFor(() => expect(promptMocks.save).toHaveBeenCalledWith(image, { directoryPath: 'C:/synthetic', readAuthoritativeShadow: true }));
+  });
+
+  it('delays inline delete with undo and cancels pending deletes on unmount', async () => {
+    vi.useFakeTimers();
+    try {
+      const deleteSpy = vi.spyOn(FileOperations, 'deleteFiles').mockResolvedValue([{ success: true }]);
+      const image = createImage('discard');
+      const { unmount } = render(
+        <ComfyUIWorkspace image={image} navigationImages={[image]} isActive={false} onOpenQueue={vi.fn()} onOpenSettings={vi.fn()} />,
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Delete discard.png' }));
+      expect(deleteSpy).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Undo discard.png' }));
+      act(() => vi.advanceTimersByTime(6000));
+      expect(deleteSpy).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Delete discard.png' }));
+      unmount();
+      act(() => vi.advanceTimersByTime(6000));
+      expect(deleteSpy).not.toHaveBeenCalled();
+
+      render(
+        <ComfyUIWorkspace image={image} navigationImages={[image]} isActive={false} onOpenQueue={vi.fn()} onOpenSettings={vi.fn()} />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Delete discard.png' }));
+      await act(async () => {
+        vi.advanceTimersByTime(5000);
+        await Promise.resolve();
+      });
+      expect(deleteSpy).toHaveBeenCalledTimes(1);
+      expect(deleteSpy).toHaveBeenCalledWith([image]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
 });

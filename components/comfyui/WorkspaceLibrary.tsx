@@ -299,7 +299,7 @@ export default function WorkspaceLibrary({
   const [isTagManagerOpen, setIsTagManagerOpen] = useState(false);
   const [isRatingMenuOpen, setIsRatingMenuOpen] = useState(false);
   const [pendingDeleteIds, setPendingDeleteIds] = useState<Set<string>>(() => new Set());
-  const pendingDeleteTimersRef = useRef<Map<string, { timer: ReturnType<typeof setTimeout>; image: IndexedImage }>>(new Map());
+  const pendingDeleteTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const removeImages = useImageStore((state) => state.removeImages);
   const selectedImages = useImageStore((state) => state.selectedImages);
   const toggleImageSelection = useImageStore((state) => state.toggleImageSelection);
@@ -556,6 +556,9 @@ export default function WorkspaceLibrary({
     await executeDeleteImages(targetImages);
   }, [executeDeleteImages, tr]);
 
+  const executeDeleteImagesRef = useRef(executeDeleteImages);
+  executeDeleteImagesRef.current = executeDeleteImages;
+
   const scheduleInlineDelete = useCallback((targetImage: IndexedImage) => {
     if (pendingDeleteTimersRef.current.has(targetImage.id)) {
       return;
@@ -572,21 +575,21 @@ export default function WorkspaceLibrary({
         next.delete(targetImage.id);
         return next;
       });
-      void executeDeleteImages([targetImage]);
+      void executeDeleteImagesRef.current([targetImage]);
     }, INLINE_DELETE_DELAY_MS);
 
-    pendingDeleteTimersRef.current.set(targetImage.id, { timer, image: targetImage });
+    pendingDeleteTimersRef.current.set(targetImage.id, timer);
     setPendingDeleteIds((current) => {
       const next = new Set(current);
       next.add(targetImage.id);
       return next;
     });
-  }, [closePreview, executeDeleteImages, preview?.imageId]);
+  }, [closePreview, preview?.imageId]);
 
   const cancelInlineDelete = useCallback((imageId: string) => {
-    const entry = pendingDeleteTimersRef.current.get(imageId);
-    if (entry) {
-      clearTimeout(entry.timer);
+    const timer = pendingDeleteTimersRef.current.get(imageId);
+    if (timer) {
+      clearTimeout(timer);
       pendingDeleteTimersRef.current.delete(imageId);
     }
     setPendingDeleteIds((current) => {
@@ -598,14 +601,9 @@ export default function WorkspaceLibrary({
   }, []);
 
   useEffect(() => () => {
-    const pending = Array.from(pendingDeleteTimersRef.current.values());
+    pendingDeleteTimersRef.current.forEach((timer) => clearTimeout(timer));
     pendingDeleteTimersRef.current.clear();
-    if (pending.length === 0) {
-      return;
-    }
-    pending.forEach(({ timer }) => clearTimeout(timer));
-    void executeDeleteImages(pending.map(({ image: pendingImage }) => pendingImage));
-  }, [executeDeleteImages]);
+  }, []);
 
   const setSelectedRating = useCallback((rating: ImageRating | null) => {
     if (selectedWorkspaceIds.length === 0) {
