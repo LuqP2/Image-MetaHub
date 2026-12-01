@@ -58,6 +58,65 @@ function buildMinimalJpegWithExif(commentText: string): Blob {
   return new Blob([jpeg], { type: 'image/jpeg' });
 }
 
+function buildMinimalJpegWithUserCommentAndDescription(userComment: string, imageDescription: string): Blob {
+  const encoder = new TextEncoder();
+  const commentBytes = encoder.encode('ASCII\0\0\0' + userComment);
+  const descBytes = encoder.encode(imageDescription + '\0');
+  // Layout:
+  // 0..7:   TIFF header ("II", 42, IFD0 offset = 8)
+  // 8..37:  IFD0 (2 entries = 24 bytes + 2 count + 4 next = 30 bytes) -> offset 38
+  // 38..55: ExifIFD (1 entry = 12 bytes + 2 count + 4 next = 18 bytes) -> offset 56
+  // 56..:   ImageDescription bytes, then UserComment bytes
+  const descOffset = 56;
+  const commentOffset = descOffset + descBytes.length;
+  const totalLen = commentOffset + commentBytes.length;
+  const buf = new ArrayBuffer(totalLen);
+  const view = new DataView(buf);
+  const out = new Uint8Array(buf);
+
+  out[0] = 0x49; out[1] = 0x49;
+  view.setUint16(2, 42, true);
+  view.setUint32(4, 8, true);
+
+  // IFD0: 2 entries (must be sorted by tag ID: 0x010E ImageDescription, 0x8769 ExifIFDPointer)
+  view.setUint16(8, 2, true);
+  // Entry 1: ImageDescription (0x010E, ASCII = 2)
+  view.setUint16(10, 0x010e, true);
+  view.setUint16(12, 2, true);
+  view.setUint32(14, descBytes.length, true);
+  view.setUint32(18, descOffset, true);
+  // Entry 2: ExifIFDPointer (0x8769, LONG = 4)
+  view.setUint16(22, 0x8769, true);
+  view.setUint16(24, 4, true);
+  view.setUint32(26, 1, true);
+  view.setUint32(30, 38, true);
+  view.setUint32(34, 0, true); // next IFD
+
+  // ExifIFD: 1 entry (0x9286 UserComment)
+  view.setUint16(38, 1, true);
+  view.setUint16(40, 0x9286, true);
+  view.setUint16(42, 7, true);
+  view.setUint32(44, commentBytes.length, true);
+  view.setUint32(48, commentOffset, true);
+  view.setUint32(52, 0, true);
+
+  out.set(descBytes, descOffset);
+  out.set(commentBytes, commentOffset);
+
+  const exifHeader = new Uint8Array([0x45, 0x78, 0x69, 0x66, 0x00, 0x00]);
+  const app1Length = 2 + exifHeader.length + out.length;
+  const jpeg = new Uint8Array(2 + 2 + app1Length + 2);
+  let pos = 0;
+  jpeg[pos++] = 0xff; jpeg[pos++] = 0xd8;
+  jpeg[pos++] = 0xff; jpeg[pos++] = 0xe1;
+  jpeg[pos++] = (app1Length >> 8) & 0xff;
+  jpeg[pos++] = app1Length & 0xff;
+  jpeg.set(exifHeader, pos); pos += exifHeader.length;
+  jpeg.set(out, pos); pos += out.length;
+  jpeg[pos++] = 0xff; jpeg[pos++] = 0xd9;
+  return new Blob([jpeg], { type: 'image/jpeg' });
+}
+
 function buildMinimalWebPWithExif(commentText: string): Blob {
   const tiff = buildTiffExifWithUserComment(commentText);
   const pad = tiff.length % 2;
@@ -128,6 +187,20 @@ describe('parseAiImageMetadata (browser entrypoint)', () => {
       expect(res.normalized?.negativePrompt).toContain('blurry');
       expect(res.normalized?.steps).toBe(28);
       expect(res.normalized?.seed).toBe(123456789);
+    }
+  });
+
+  it('falls through unrelated JPEG UserComment to ImageDescription metadata', async () => {
+    const blob = buildMinimalJpegWithUserCommentAndDescription(
+      'Exported from photo editor',
+      SAMPLE_A1111_PARAMS
+    );
+    const res = await parseAiImageMetadata(blob);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.format).toBe('jpeg');
+      expect(res.normalized?.prompt).toContain('cyberpunk street at night');
+      expect(res.normalized?.steps).toBe(28);
     }
   });
 

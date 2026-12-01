@@ -182,57 +182,10 @@ function extractJpegComment(buffer: ArrayBuffer): string | null {
   return null;
 }
 
-function extractFromExifObject(
-  exifData: Record<string, unknown>,
-  fallbackText?: string | null
+function parseCandidateMetadataText(
+  metadataText: string,
+  exifData: Record<string, unknown>
 ): ImageMetadata | null {
-  if (exifData.imagemetahub_data) {
-    try {
-      const parsed =
-        typeof exifData.imagemetahub_data === 'string'
-          ? JSON.parse(exifData.imagemetahub_data)
-          : exifData.imagemetahub_data;
-      return { imagemetahub_data: parsed } as ImageMetadata;
-    } catch {
-      return { imagemetahub_data: exifData.imagemetahub_data } as ImageMetadata;
-    }
-  }
-
-  if (exifData.ImageDescription) {
-    const imageDesc =
-      typeof exifData.ImageDescription === 'string' || exifData.ImageDescription instanceof Uint8Array
-        ? decodeExifTextValue(exifData.ImageDescription)
-        : '';
-    if (imageDesc) {
-      const metaHub = tryParseMetaHubJson(imageDesc);
-      if (metaHub) return metaHub;
-    }
-  }
-
-  const comfyExif = extractComfyUIExifGraphMetadata(exifData);
-  if (comfyExif) return comfyExif;
-
-  const rawField =
-    exifData.UserComment ??
-    exifData.userComment ??
-    exifData['User Comment'] ??
-    exifData.ImageDescription ??
-    exifData.Parameters ??
-    exifData.Description ??
-    fallbackText ??
-    null;
-
-  if (!rawField) return null;
-
-  const metadataText =
-    typeof rawField === 'string' || rawField instanceof Uint8Array
-      ? decodeExifTextValue(rawField).trim()
-      : typeof rawField === 'object'
-        ? JSON.stringify(rawField)
-        : String(rawField).trim();
-
-  if (!metadataText) return null;
-
   const metaHubFromText = tryParseMetaHubJson(metadataText);
   if (metaHubFromText) return metaHubFromText;
 
@@ -277,6 +230,67 @@ function extractFromExifObject(
     }
   } catch {
     // not JSON
+  }
+
+  return null;
+}
+
+function extractFromExifObject(
+  exifData: Record<string, unknown>,
+  fallbackText?: string | null
+): ImageMetadata | null {
+  if (exifData.imagemetahub_data) {
+    try {
+      const parsed =
+        typeof exifData.imagemetahub_data === 'string'
+          ? JSON.parse(exifData.imagemetahub_data)
+          : exifData.imagemetahub_data;
+      return { imagemetahub_data: parsed } as ImageMetadata;
+    } catch {
+      return { imagemetahub_data: exifData.imagemetahub_data } as ImageMetadata;
+    }
+  }
+
+  if (exifData.ImageDescription) {
+    const imageDesc =
+      typeof exifData.ImageDescription === 'string' || exifData.ImageDescription instanceof Uint8Array
+        ? decodeExifTextValue(exifData.ImageDescription)
+        : '';
+    if (imageDesc) {
+      const metaHub = tryParseMetaHubJson(imageDesc);
+      if (metaHub) return metaHub;
+    }
+  }
+
+  const comfyExif = extractComfyUIExifGraphMetadata(exifData);
+  if (comfyExif) return comfyExif;
+
+  const candidates = [
+    exifData.UserComment,
+    exifData.userComment,
+    exifData['User Comment'],
+    exifData.ImageDescription,
+    exifData.Parameters,
+    exifData.Description,
+    fallbackText,
+  ];
+
+  const seen = new Set<string>();
+  for (const rawField of candidates) {
+    if (!rawField) continue;
+
+    const metadataText =
+      typeof rawField === 'string' || rawField instanceof Uint8Array
+        ? decodeExifTextValue(rawField).trim()
+        : typeof rawField === 'object'
+          ? JSON.stringify(rawField)
+          : String(rawField).trim();
+
+    if (!metadataText || seen.has(metadataText)) continue;
+    seen.add(metadataText);
+
+    const parsed = parseCandidateMetadataText(metadataText, exifData);
+    if (parsed) return parsed;
   }
 
   return null;
