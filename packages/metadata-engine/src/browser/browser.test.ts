@@ -75,6 +75,23 @@ function buildMinimalWebPWithExif(commentText: string): Blob {
   return new Blob([webp], { type: 'image/webp' });
 }
 
+function buildMinimalWebPWithXmp(xmpXml: string): Blob {
+  const encoder = new TextEncoder();
+  const xmpBytes = encoder.encode(xmpXml);
+  const pad = xmpBytes.length % 2;
+  const riffPayloadSize = 4 + 8 + xmpBytes.length + pad;
+  const webp = new Uint8Array(8 + riffPayloadSize);
+  const view = new DataView(webp.buffer);
+
+  webp.set(encoder.encode('RIFF'), 0);
+  view.setUint32(4, riffPayloadSize, true);
+  webp.set(encoder.encode('WEBP'), 8);
+  webp.set(encoder.encode('XMP '), 12);
+  view.setUint32(16, xmpBytes.length, true);
+  webp.set(xmpBytes, 20);
+  return new Blob([webp], { type: 'image/webp' });
+}
+
 const SAMPLE_A1111_PARAMS =
   'cyberpunk street at night, neon reflections\nNegative prompt: blurry, lowres\nSteps: 28, Sampler: Euler a, CFG scale: 7, Seed: 123456789, Size: 512x768, Model hash: abcdef12, Model: dreamshaper_8';
 
@@ -122,6 +139,45 @@ describe('parseAiImageMetadata (browser entrypoint)', () => {
       expect(res.format).toBe('webp');
       expect(res.normalized?.prompt).toContain('cyberpunk street at night');
       expect(res.normalized?.model).toContain('dreamshaper_8');
+    }
+  });
+
+  it('parses ComfyUI metadata from XMP-only WebP RDF/XML packet', async () => {
+    const comfyPrompt = JSON.stringify({
+      '1': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: 'sd_xl_base_1.0.safetensors' } },
+      '2': { class_type: 'CLIPTextEncode', inputs: { text: 'mountain sunrise oil painting', clip: ['1', 1] } },
+      '3': { class_type: 'CLIPTextEncode', inputs: { text: 'blurry', clip: ['1', 1] } },
+      '4': {
+        class_type: 'KSampler',
+        inputs: {
+          seed: 42,
+          steps: 20,
+          cfg: 7,
+          sampler_name: 'euler',
+          scheduler: 'normal',
+          model: ['1', 0],
+          positive: ['2', 0],
+          negative: ['3', 0],
+        },
+      },
+    });
+    const escapedPrompt = comfyPrompt.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+    const xmpPacket = `<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
+<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:tiff="http://ns.adobe.com/tiff/1.0/">
+    <rdf:Description tiff:Model="prompt:${escapedPrompt}" />
+  </rdf:RDF>
+</x:xmpmeta>
+<?xpacket end="w"?>`;
+
+    const blob = buildMinimalWebPWithXmp(xmpPacket);
+    const res = await parseAiImageMetadata(blob);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.format).toBe('webp');
+      expect(res.normalized?.generator).toBe('ComfyUI');
+      expect(res.normalized?.prompt).toContain('mountain sunrise oil painting');
+      expect(res.normalized?.model).toContain('sd_xl_base_1.0');
     }
   });
 

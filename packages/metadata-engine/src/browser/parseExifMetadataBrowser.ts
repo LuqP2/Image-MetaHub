@@ -315,6 +315,71 @@ function findExifTiffHeaderOffset(bytes: Uint8Array): number {
   return -1;
 }
 
+function unescapeXmlEntities(input: string): string {
+  return input
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#([0-9]+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)))
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+}
+
+function extractXmlTagText(xml: string, localName: string): string | null {
+  const tagRegex = new RegExp(
+    `<(?:[a-zA-Z0-9_-]+:)?${localName}\\b[^>]*>([\\s\\S]*?)<\\/(?:[a-zA-Z0-9_-]+:)?${localName}>`,
+    'i'
+  );
+  const match = xml.match(tagRegex);
+  if (!match) return null;
+  let inner = match[1].trim();
+  // Unwrap rdf:Alt / rdf:Seq / rdf:Bag -> rdf:li if present
+  const liMatch = inner.match(/<rdf:li\b[^>]*>([\s\S]*?)<\/rdf:li>/i);
+  if (liMatch) {
+    inner = liMatch[1].trim();
+  }
+  const decoded = unescapeXmlEntities(inner).trim();
+  return decoded || null;
+}
+
+function extractXmlAttribute(xml: string, localName: string): string | null {
+  const attrRegex = new RegExp(`(?:^|[\\s<])(?:[a-zA-Z0-9_-]+:)?${localName}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i');
+  const match = xml.match(attrRegex);
+  if (!match) return null;
+  const raw = match[1] ?? match[2] ?? '';
+  const decoded = unescapeXmlEntities(raw).trim();
+  return decoded || null;
+}
+
+function parseXmpPacketToExifObject(xmpText: string): Record<string, unknown> | null {
+  if (!xmpText || (!xmpText.includes('<') && !xmpText.includes('rdf:'))) {
+    return null;
+  }
+
+  const fields = [
+    'imagemetahub_data',
+    'workflow',
+    'prompt',
+    'UserComment',
+    'ImageDescription',
+    'Make',
+    'Model',
+    'Parameters',
+    'Description',
+  ] as const;
+
+  const out: Record<string, unknown> = {};
+  for (const field of fields) {
+    const value = extractXmlTagText(xmpText, field) ?? extractXmlAttribute(xmpText, field);
+    if (value) {
+      out[field] = value;
+    }
+  }
+
+  return Object.keys(out).length > 0 ? out : null;
+}
+
 export async function parseWebPMetadataBrowser(buffer: ArrayBuffer): Promise<ImageMetadata | null> {
   const view = new DataView(buffer);
   const decoder = new TextDecoder();
@@ -375,6 +440,12 @@ export async function parseWebPMetadataBrowser(buffer: ArrayBuffer): Promise<Ima
   }
 
   if (xmpText) {
+    const parsedXmp = parseXmpPacketToExifObject(xmpText);
+    if (parsedXmp) {
+      const extractedFromXmp = extractFromExifObject(parsedXmp);
+      if (extractedFromXmp) return extractedFromXmp;
+    }
+
     const metaHub = tryParseMetaHubJson(xmpText);
     if (metaHub) return metaHub;
     if (xmpText.includes('Steps:') || xmpText.includes('sui_image_params')) {
