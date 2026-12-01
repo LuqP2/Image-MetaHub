@@ -311,9 +311,7 @@ export async function parseJPEGMetadataBrowser(buffer: ArrayBuffer): Promise<Ima
 
   if (!exifData) {
     if (!commentText) return null;
-    const metaHub = tryParseMetaHubJson(commentText);
-    if (metaHub) return metaHub;
-    return { parameters: commentText } as ImageMetadata;
+    return parseCandidateMetadataText(commentText, {});
   }
 
   return extractFromExifObject(exifData as Record<string, unknown>, commentText);

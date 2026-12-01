@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -114,6 +115,20 @@ function buildMinimalJpegWithUserCommentAndDescription(userComment: string, imag
   jpeg.set(exifHeader, pos); pos += exifHeader.length;
   jpeg.set(out, pos); pos += out.length;
   jpeg[pos++] = 0xff; jpeg[pos++] = 0xd9;
+  return new Blob([jpeg], { type: 'image/jpeg' });
+}
+
+function buildMinimalJpegWithComComment(commentText: string): Blob {
+  const commentBytes = new TextEncoder().encode(commentText);
+  const segLen = 2 + commentBytes.length;
+  const jpeg = new Uint8Array(2 + 2 + segLen + 2);
+  let pos = 0;
+  jpeg[pos++] = 0xff; jpeg[pos++] = 0xd8; // SOI
+  jpeg[pos++] = 0xff; jpeg[pos++] = 0xfe; // COM
+  jpeg[pos++] = (segLen >> 8) & 0xff;
+  jpeg[pos++] = segLen & 0xff;
+  jpeg.set(commentBytes, pos); pos += commentBytes.length;
+  jpeg[pos++] = 0xff; jpeg[pos++] = 0xd9; // EOI
   return new Blob([jpeg], { type: 'image/jpeg' });
 }
 
@@ -251,6 +266,16 @@ describe('parseAiImageMetadata (browser entrypoint)', () => {
       expect(res.normalized?.generator).toBe('ComfyUI');
       expect(res.normalized?.prompt).toContain('mountain sunrise oil painting');
       expect(res.normalized?.model).toContain('sd_xl_base_1.0');
+    }
+  });
+
+  it('rejects generic JPEG COM comments that do not contain AI generator metadata', async () => {
+    const blob = buildMinimalJpegWithComComment('CREATOR: gd-jpeg v1.0 (using IJG JPEG v62), quality = 90');
+    const res = await parseAiImageMetadata(blob);
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.format).toBe('jpeg');
+      expect(res.error).toBe('no-metadata-found');
     }
   });
 
