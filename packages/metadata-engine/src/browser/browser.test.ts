@@ -272,19 +272,19 @@ describe('parseAiImageMetadata (browser entrypoint)', () => {
   it('rejects generic JPEG COM comments that do not contain AI generator metadata', async () => {
     const blob = buildMinimalJpegWithComComment('CREATOR: gd-jpeg v1.0 (using IJG JPEG v62), quality = 90');
     const res = await parseAiImageMetadata(blob);
-    expect(res.ok).toBe(false);
-    if (!res.ok) {
-      expect(res.format).toBe('jpeg');
-      expect(res.error).toBe('no-metadata-found');
-    }
+    expect(res).toEqual({
+      ok: false,
+      format: 'jpeg',
+      error: 'no-metadata-found',
+    });
   });
 
   it('returns unsupported-format for non-image files', async () => {
     const res = await parseAiImageMetadata(new Blob(['hello world'], { type: 'text/plain' }));
-    expect(res.ok).toBe(false);
-    if (!res.ok) {
-      expect(res.error).toBe('unsupported-format');
-    }
+    expect(res).toEqual({
+      ok: false,
+      error: 'unsupported-format',
+    });
   });
 
   it('returns no-metadata-found for a plain PNG without AI chunks', async () => {
@@ -293,10 +293,10 @@ describe('parseAiImageMetadata (browser entrypoint)', () => {
       0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
     ]);
     const res = await parseAiImageMetadata(new Blob([minimalPng], { type: 'image/png' }));
-    expect(res.ok).toBe(false);
-    if (!res.ok) {
-      expect(res.format).toBe('png');
-      expect(res.error).toBe('no-metadata-found');
-    }
+    expect(res).toEqual({
+      ok: false,
+      format: 'png',
+      error: 'no-metadata-found',
+    });
   });
 });
