@@ -19,7 +19,7 @@
   ],
   "scripts": {
     "build": "tsup src/index.ts --format cjs,esm --dts --clean",
-    "build:browser": "esbuild src/browser/index.ts --bundle --format=esm --outfile=dist/browser/metadata-engine.browser.js",
+    "build:browser": "esbuild src/browser/index.ts --bundle --minify --format=esm --banner:js=\"// Vendored build. Source: github.com/LuqP2/image-metahub, packages/metadata-engine/src/browser/.\" --outfile=dist/browser/metadata-engine.browser.js",
     "test": "vitest run",
     "test:watch": "vitest",
     "prepublishOnly": "npm run build"
