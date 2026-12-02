@@ -148,10 +148,11 @@ function decodeExifTextValue(value: string | Uint8Array): string {
   return new TextDecoder('utf-8').decode(new Uint8Array(cleaned));
 }
 
-function extractJpegComment(buffer: ArrayBuffer): string | null {
+function extractJpegComments(buffer: ArrayBuffer): string[] {
   const view = new DataView(buffer);
-  if (view.byteLength < 4 || view.getUint16(0, false) !== 0xffd8) return null;
+  if (view.byteLength < 4 || view.getUint16(0, false) !== 0xffd8) return [];
 
+  const comments: string[] = [];
   let offset = 2;
   const decoder = new TextDecoder('utf-8');
   while (offset + 4 <= view.byteLength) {
@@ -175,11 +176,11 @@ function extractJpegComment(buffer: ArrayBuffer): string | null {
     if (marker === 0xfe) {
       const commentBytes = new Uint8Array(buffer, offset + 4, size - 2);
       const text = decoder.decode(commentBytes).replace(/\0+$/, '').trim();
-      if (text) return text;
+      if (text) comments.push(text);
     }
     offset += 2 + size;
   }
-  return null;
+  return comments;
 }
 
 function parseCandidateMetadataText(
@@ -238,7 +239,7 @@ function parseCandidateMetadataText(
 
 function extractFromExifObject(
   exifData: Record<string, unknown>,
-  fallbackText?: string | null
+  fallbackTexts: Array<string | null | undefined> = []
 ): ImageMetadata | null {
   if (exifData.imagemetahub_data) {
     try {
@@ -273,7 +274,7 @@ function extractFromExifObject(
     exifData.ImageDescription,
     exifData.Parameters,
     exifData.Description,
-    fallbackText,
+    ...fallbackTexts,
   ];
 
   const seen = new Set<string>();
@@ -308,14 +309,17 @@ export async function parseJPEGMetadataBrowser(buffer: ArrayBuffer): Promise<Ima
     })
     .catch(() => null);
 
-  const commentText = extractJpegComment(buffer);
+  const comments = extractJpegComments(buffer);
 
   if (!exifData) {
-    if (!commentText) return null;
-    return parseCandidateMetadataText(commentText, {});
+    for (const comment of comments) {
+      const parsed = parseCandidateMetadataText(comment, {});
+      if (parsed) return parsed;
+    }
+    return null;
   }
 
-  return extractFromExifObject(exifData as Record<string, unknown>, commentText);
+  return extractFromExifObject(exifData as Record<string, unknown>, comments);
 }
 
 function findExifTiffHeaderOffset(bytes: Uint8Array): number {
@@ -447,7 +451,7 @@ export async function parseWebPMetadataBrowser(buffer: ArrayBuffer): Promise<Ima
       .catch(() => null);
 
     if (exifData) {
-      const extracted = extractFromExifObject(exifData as Record<string, unknown>, xmpText);
+      const extracted = extractFromExifObject(exifData as Record<string, unknown>, [xmpText]);
       if (extracted) return extracted;
     }
   }

@@ -118,16 +118,26 @@ function buildMinimalJpegWithUserCommentAndDescription(userComment: string, imag
   return new Blob([jpeg], { type: 'image/jpeg' });
 }
 
-function buildMinimalJpegWithComComment(commentText: string): Blob {
-  const commentBytes = new TextEncoder().encode(commentText);
-  const segLen = 2 + commentBytes.length;
-  const jpeg = new Uint8Array(2 + 2 + segLen + 2);
+function buildMinimalJpegWithComComments(commentTexts: string[]): Blob {
+  const encoder = new TextEncoder();
+  const segments = commentTexts.map((text) => {
+    const commentBytes = encoder.encode(text);
+    const segLen = 2 + commentBytes.length;
+    const seg = new Uint8Array(2 + segLen);
+    seg[0] = 0xff; seg[1] = 0xfe; // COM
+    seg[2] = (segLen >> 8) & 0xff;
+    seg[3] = segLen & 0xff;
+    seg.set(commentBytes, 4);
+    return seg;
+  });
+  const totalLen = 2 + segments.reduce((sum, s) => sum + s.length, 0) + 2;
+  const jpeg = new Uint8Array(totalLen);
   let pos = 0;
   jpeg[pos++] = 0xff; jpeg[pos++] = 0xd8; // SOI
-  jpeg[pos++] = 0xff; jpeg[pos++] = 0xfe; // COM
-  jpeg[pos++] = (segLen >> 8) & 0xff;
-  jpeg[pos++] = segLen & 0xff;
-  jpeg.set(commentBytes, pos); pos += commentBytes.length;
+  for (const seg of segments) {
+    jpeg.set(seg, pos);
+    pos += seg.length;
+  }
   jpeg[pos++] = 0xff; jpeg[pos++] = 0xd9; // EOI
   return new Blob([jpeg], { type: 'image/jpeg' });
 }
@@ -280,8 +290,22 @@ describe('parseAiImageMetadata (browser entrypoint)', () => {
     }
   });
 
+  it('scans later JPEG COM segments when an earlier COM comment is unrelated', async () => {
+    const blob = buildMinimalJpegWithComComments([
+      'CREATOR: gd-jpeg v1.0 (using IJG JPEG v62), quality = 90',
+      SAMPLE_A1111_PARAMS,
+    ]);
+    const res = await parseAiImageMetadata(blob);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.format).toBe('jpeg');
+      expect(res.normalized?.prompt).toContain('cyberpunk street at night');
+      expect(res.normalized?.steps).toBe(28);
+    }
+  });
+
   it('rejects generic JPEG COM comments that do not contain AI generator metadata', async () => {
-    const blob = buildMinimalJpegWithComComment('CREATOR: gd-jpeg v1.0 (using IJG JPEG v62), quality = 90');
+    const blob = buildMinimalJpegWithComComments(['CREATOR: gd-jpeg v1.0 (using IJG JPEG v62), quality = 90']);
     const res = await parseAiImageMetadata(blob);
     expect(res).toEqual({
       ok: false,
