@@ -211,6 +211,7 @@ function parseCandidateMetadataText(
     metadataText.includes('Guidance Scale:') ||
     metadataText.includes('--v ') ||
     metadataText.includes('--ar ') ||
+    metadataText.includes('--niji') ||
     metadataText.includes('Midjourney') ||
     metadataText.includes('sui_image_params')
   ) {

@@ -269,6 +269,17 @@ describe('parseAiImageMetadata (browser entrypoint)', () => {
     }
   });
 
+  it('parses Niji Journey metadata from JPEG EXIF when only --niji marker is present', async () => {
+    const blob = buildMinimalJpegWithExif('anime samurai under cherry blossoms --niji 6');
+    const res = await parseAiImageMetadata(blob);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.format).toBe('jpeg');
+      expect(res.normalized?.generator).toBe('Niji');
+      expect(res.normalized?.prompt).toContain('anime samurai under cherry blossoms');
+    }
+  });
+
   it('rejects generic JPEG COM comments that do not contain AI generator metadata', async () => {
     const blob = buildMinimalJpegWithComComment('CREATOR: gd-jpeg v1.0 (using IJG JPEG v62), quality = 90');
     const res = await parseAiImageMetadata(blob);
