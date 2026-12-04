@@ -69,7 +69,7 @@ export default function WorkspaceContextPanel({ side = 'left', available = true,
               event.preventDefault();
               const nextTab = tabs[target].id;
               select(nextTab);
-              if (side === 'left') document.getElementById(`${id}-tab-${nextTab}`)?.focus();
+              document.getElementById(`${id}-tab-${nextTab}`)?.focus();
             }}
           >
             <Icon size={14} className="shrink-0" />

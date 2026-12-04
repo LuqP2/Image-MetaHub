@@ -42,6 +42,24 @@ function Harness() {
   const [collapsed, setCollapsed] = useState(false);
   return <WorkspaceContextPanel collapsed={collapsed} onToggle={() => setCollapsed(!collapsed)} active libraryPanel={() => <p>Workspace library</p>} onOpenLibrary={vi.fn()} onViewSource={vi.fn()} />;
 }
+
+it('moves selection and focus through right sidebar tabs on repeated arrow presses', async () => {
+  render(<WorkspaceContextPanel side="right" collapsed={false} active={false} onToggle={vi.fn()} libraryPanel={() => null} onOpenLibrary={vi.fn()} onViewSource={vi.fn()} />);
+  await act(async () => {});
+  screen.getByRole('tab', { name: 'Prompt' }).focus();
+
+  fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+  const models = screen.getByRole('tab', { name: 'Models', selected: true });
+  expect(document.activeElement).toBe(models);
+  expect(models.tabIndex).toBe(0);
+
+  fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+  const library = screen.getByRole('tab', { name: 'Library', selected: true });
+  expect(document.activeElement).toBe(library);
+  expect(library.tabIndex).toBe(0);
+  expect(models.tabIndex).toBe(-1);
+});
+
 it('opens the Workspace editor with the latest item after a pending tag save', async () => {
   render(<WorkspacePrompts active request={null} onOpenLibrary={vi.fn()} onViewSource={vi.fn()} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Open Portrait' }));
