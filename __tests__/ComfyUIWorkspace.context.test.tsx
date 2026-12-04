@@ -42,6 +42,24 @@ function Harness() {
   const [collapsed, setCollapsed] = useState(false);
   return <WorkspaceContextPanel collapsed={collapsed} onToggle={() => setCollapsed(!collapsed)} active libraryPanel={() => <p>Workspace library</p>} onOpenLibrary={vi.fn()} onViewSource={vi.fn()} />;
 }
+
+it('moves selection and focus through right sidebar tabs on repeated arrow presses', async () => {
+  render(<WorkspaceContextPanel side="right" collapsed={false} active={false} onToggle={vi.fn()} libraryPanel={() => null} onOpenLibrary={vi.fn()} onViewSource={vi.fn()} />);
+  await act(async () => {});
+  screen.getByRole('tab', { name: 'Prompt' }).focus();
+
+  fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+  const models = screen.getByRole('tab', { name: 'Models', selected: true });
+  expect(document.activeElement).toBe(models);
+  expect(models.tabIndex).toBe(0);
+
+  fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+  const library = screen.getByRole('tab', { name: 'Library', selected: true });
+  expect(document.activeElement).toBe(library);
+  expect(library.tabIndex).toBe(0);
+  expect(models.tabIndex).toBe(-1);
+});
+
 it('opens the Workspace editor with the latest item after a pending tag save', async () => {
   render(<WorkspacePrompts active request={null} onOpenLibrary={vi.fn()} onViewSource={vi.fn()} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Open Portrait' }));
@@ -377,4 +395,79 @@ it.each(['existing', 'new'] as const)('restores a clean %s block editor and clea
   expect(screen.queryByRole('region', { name: 'Prompt editor' })).toBeNull();
   expect(await screen.findByRole('button', { name: 'Open Lighting' })).toBeTruthy();
   expect(mocks.mutate).not.toHaveBeenCalled();
+});
+
+it('keeps the two Workspace prompt composers and their drafts independent', async () => {
+  const props = { active: true, request: null, onOpenLibrary: vi.fn(), onViewSource: vi.fn() };
+  clearDraft('comfyui-right');
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+  try {
+    const { unmount } = render(<>
+      <section aria-label="Left"><WorkspacePrompts side="left" {...props} /></section>
+      <section aria-label="Right"><WorkspacePrompts side="right" {...props} /></section>
+    </>);
+    await act(async () => {});
+    for (const [label, value] of [['Left', 'draft on the left'], ['Right', 'draft on the right']]) {
+      const panel = within(screen.getByRole('region', { name: label }));
+      fireEvent.click(panel.getByRole('button', { name: 'Compose', exact: true }));
+      fireEvent.click(panel.getByRole('button', { name: 'Add prompt text' }));
+      fireEvent.change(panel.getAllByRole('textbox', { name: /positive part/ }).at(-1)!, { target: { value } });
+    }
+    expect(getDraft('comfyui')?.draft.editor?.document?.positive.at(-1)?.text).toBe('draft on the left');
+    expect(getDraft('comfyui-right')?.draft.editor?.document?.positive.at(-1)?.text).toBe('draft on the right');
+    fireEvent.click(within(screen.getByRole('region', { name: 'Right' })).getByRole('button', { name: 'Clear', exact: true }));
+    expect(getDraft('comfyui-right')).toBeNull();
+    expect(getDraft('comfyui')?.draft.editor?.document?.positive.at(-1)?.text).toBe('draft on the left');
+    unmount();
+  } finally {
+    confirm.mockRestore();
+    clearDraft('comfyui-right');
+  }
+});
+
+it('restores and sends separate prompt detail values from each Workspace sidebar', async () => {
+  const template = 'portrait in {{color}}';
+  const [prompt] = data.prompts;
+  data.prompts = [{
+    ...prompt,
+    id: 'sidebar-color-template',
+    positivePrompt: template,
+    editor: {
+      ...prompt.editor!,
+      document: {
+        ...makeDocument(template),
+        mode: 'template',
+        variables: [{ name: 'color', label: 'Color', type: 'text', defaultValue: '', required: false, options: [] }],
+      },
+    },
+  }];
+  const props = { active: true, request: null, onOpenLibrary: vi.fn(), onViewSource: vi.fn() };
+  const panels = () => <>
+    <section aria-label="Left"><WorkspacePrompts side="left" {...props} /></section>
+    <section aria-label="Right"><WorkspacePrompts side="right" {...props} /></section>
+  </>;
+  const panel = (side: string) => within(screen.getByRole('region', { name: side }));
+  const colorInput = (side: string) => panel(side).getByRole<HTMLInputElement>('textbox', { name: 'Color' });
+  const initial = render(panels());
+
+  fireEvent.click(panel('Left').getByRole('button', { name: 'Prompts', exact: true }));
+  fireEvent.click(await panel('Left').findByRole('button', { name: 'Open Portrait' }));
+  fireEvent.change(colorInput('Left'), { target: { value: 'blue' } });
+
+  fireEvent.click(panel('Right').getByRole('button', { name: 'Prompts', exact: true }));
+  fireEvent.click(await panel('Right').findByRole('button', { name: 'Open Portrait' }));
+  expect(colorInput('Right').value).toBe('');
+  fireEvent.change(colorInput('Right'), { target: { value: 'green' } });
+
+  initial.unmount();
+  render(panels());
+  await panel('Left').findByRole('textbox', { name: 'Color' });
+  for (const [side, color] of [['Left', 'blue'], ['Right', 'green']]) {
+    expect(colorInput(side).value).toBe(color);
+    fireEvent.click(panel(side).getByRole('button', { name: '+ Add to node' }));
+    await waitFor(() => expect(mocks.apply).toHaveBeenLastCalledWith({
+      token: 'field', text: `portrait in ${color}`, mode: 'append', separator: ', ',
+    }));
+    fireEvent.click(panel(side).getByRole('button', { name: 'Prompts', exact: true }));
+  }
 });

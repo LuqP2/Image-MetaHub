@@ -1,9 +1,10 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import ComfyUIWorkspace from '../components/ComfyUIWorkspace';
 import type { IndexedImage } from '../types';
 import * as fileIndexer from '../services/fileIndexer';
+import { FileOperations } from '../services/fileOperations';
 import { useImageStore } from '../store/useImageStore';
 import { useSavedPromptStore } from '../store/useSavedPromptStore';
 vi.mock('react-virtualized-auto-sizer', () => ({ default: ({ children }: { children: (size: { width: number; height: number }) => React.ReactNode }) => children({ width: 320, height: 320 }) }));
@@ -101,6 +102,7 @@ describe('ComfyUIWorkspace image viewer entry point', () => {
     });
     window.electronAPI = {
       ...(window.electronAPI ?? {}),
+      copyTextToClipboard: vi.fn(async () => ({ success: true })),
       comfyUIViewOpen: vi.fn(async () => ({ success: true })),
       comfyUIViewHide: vi.fn(async () => ({ success: true })),
       comfyUIViewGetState: vi.fn(async () => ({ success: true, state: undefined })),
@@ -193,13 +195,12 @@ describe('ComfyUIWorkspace image viewer entry point', () => {
     );
 
     const thumbnail = screen.getByRole('button', { name: /Inspect alpha\.png/i });
-    expect(thumbnail.getAttribute('title')).toBe('alpha.png\n\nprompt for alpha.png');
     fireEvent.contextMenu(thumbnail, { clientX: 40, clientY: 400 });
     const menu = screen.getByRole('button', { name: 'Inspect Asset' }).parentElement!;
     expect(menu.style.bottom).toBe(`${window.innerHeight - 400}px`);
     expect(menu.style.top).toBe('');
     fireEvent.click(screen.getByRole('button', { name: 'Inspect Asset' }));
-    expect(onViewFullMetadata).toHaveBeenCalledWith(image);
+    expect(onViewFullMetadata).toHaveBeenCalledWith(image, [image]);
     onViewFullMetadata.mockClear();
 
     fireEvent.click(thumbnail);
@@ -209,12 +210,12 @@ describe('ComfyUIWorkspace image viewer entry point', () => {
 
     fireEvent.doubleClick(thumbnail);
 
-    expect(onViewFullMetadata).toHaveBeenCalledWith(image);
+    expect(onViewFullMetadata).toHaveBeenCalledWith(image, [image]);
 
     onViewFullMetadata.mockClear();
     fireEvent.keyDown(thumbnail, { key: 'Enter' });
 
-    expect(onViewFullMetadata).toHaveBeenCalledWith(image);
+    expect(onViewFullMetadata).toHaveBeenCalledWith(image, [image]);
     expect(screen.queryByRole('dialog', { name: /Workspace image preview/i })).toBeNull();
   });
 
@@ -277,6 +278,147 @@ describe('ComfyUIWorkspace image viewer entry point', () => {
     expect(screen.getByText('No matching images.')).toBeTruthy();
   });
 
+  it('restores the right panel and keeps browsing, selection ranges and viewer scope independent', () => {
+    const leftImage = { ...createImage('left-image'), directoryId: 'left' };
+    const rightImages = Array.from({ length: 3 }, (_, index) => ({
+      ...createImage('right-' + index), directoryId: 'right',
+    }));
+    const directories = [{ id: 'left', name: 'Reference' }, { id: 'right', name: 'Renders' }] as NonNullable<React.ComponentProps<typeof ComfyUIWorkspace>['directories']>;
+    const onViewFullMetadata = vi.fn();
+    const onOpenCompare = vi.fn();
+    const onInspectImage = vi.fn();
+    const args = {
+      image: leftImage, navigationImages: [leftImage, ...rightImages], filteredImages: rightImages.slice(0, 2),
+      isActive: false, onOpenQueue: vi.fn(), onOpenSettings: vi.fn(), directories, onViewFullMetadata, onOpenCompare, onInspectImage,
+    };
+    const view = render(<ComfyUIWorkspace {...args} />);
+    const toggle = screen.getByRole('button', { name: 'Right sidebar' });
+    expect(screen.queryByRole('complementary', { name: 'Right sidebar' })).toBeNull();
+
+    fireEvent.click(toggle);
+    const left = within(screen.getByRole('complementary', { name: 'Left sidebar' }));
+    const right = within(screen.getByRole('complementary', { name: 'Right sidebar' }));
+    expect(right.getByRole('tab', { name: 'Prompt' }).getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(left.getByRole('tab', { name: 'Prompt' }));
+    fireEvent.click(right.getByRole('tab', { name: 'Library' }));
+    expect(left.getByRole('tab', { name: 'Prompt' }).getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(left.getByRole('tab', { name: 'Library' }));
+
+    fireEvent.change(left.getByRole('combobox'), { target: { value: 'left' } });
+    fireEvent.change(right.getByRole('combobox'), { target: { value: 'right' } });
+    fireEvent.change(left.getByRole('searchbox'), { target: { value: 'left-image' } });
+    expect(left.getByText('1 image')).toBeTruthy();
+    expect(right.getByText('3 images')).toBeTruthy();
+    expect(onInspectImage).not.toHaveBeenCalled();
+
+    fireEvent.click(left.getByRole('button', { name: 'Select left-image.png' }));
+    fireEvent.click(right.getByRole('button', { name: 'Select right-0.png' }));
+    fireEvent.click(right.getByRole('button', { name: 'Select right-2.png' }), { shiftKey: true });
+    fireEvent.click(right.getByRole('button', { name: 'Compare selected' }));
+    expect(onOpenCompare).toHaveBeenCalledWith(rightImages);
+    fireEvent.doubleClick(right.getByRole('button', { name: /^Inspect right-1\.png/ }));
+    expect(onViewFullMetadata).toHaveBeenCalledWith(rightImages[1], rightImages);
+    fireEvent.click(right.getByRole('checkbox', { name: 'Apply Library Filters' }));
+    expect(right.getByText('2 images')).toBeTruthy();
+    expect((left.getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
+
+    fireEvent.click(right.getByRole('button', { name: 'Close right sidebar' }));
+    fireEvent.click(toggle);
+    expect((right.getByRole('combobox') as HTMLSelectElement).value).toBe('right');
+    expect((left.getByRole('searchbox') as HTMLInputElement).value).toBe('left-image');
+
+    view.unmount();
+    render(<ComfyUIWorkspace {...args} />);
+    expect(within(screen.getByRole('complementary', { name: 'Right sidebar' })).getByRole('tab', { name: 'Library' }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('updates the embedded view bounds immediately when the right sidebar opens and closes', () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => {
+      const rightOpen = document.querySelector('aside[aria-label="Right sidebar"]:not([hidden])');
+      return new DOMRect(324, 59, rightOpen ? 616 : 940, 696);
+    });
+    const setBounds = vi.fn().mockResolvedValue({ success: true });
+    window.electronAPI.comfyUIViewSetBounds = setBounds;
+    render(<ComfyUIWorkspace image={null} isActive onOpenQueue={vi.fn()} onOpenSettings={vi.fn()} />);
+    const toggle = screen.getByRole('button', { name: 'Right sidebar' });
+    fireEvent.click(toggle);
+    expect(setBounds).toHaveBeenLastCalledWith({ bounds: { x: 324, y: 59, width: 616, height: 696 } });
+    fireEvent.click(toggle);
+    expect(setBounds).toHaveBeenLastCalledWith({ bounds: { x: 324, y: 59, width: 940, height: 696 } });
+  });
+
+  it('uses a temporary rail for one sidebar when the canvas has limited width', () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(780);
+    const image = createImage('reference');
+    render(<ComfyUIWorkspace image={image} navigationImages={[image]} isActive={false}
+      onOpenQueue={vi.fn()} onOpenSettings={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Right sidebar' }));
+    const left = screen.getByRole('complementary', { name: 'Left sidebar' });
+    const right = screen.getByRole('complementary', { name: 'Right sidebar' });
+    expect(right.style.width).toBe('44px');
+    expect(within(left).getByRole('searchbox')).toBeTruthy();
+
+    fireEvent.click(within(right).getByRole('tab', { name: 'Library' }));
+    expect(left.style.width).toBe('44px');
+    expect(within(right).getByRole('searchbox')).toBeTruthy();
+    const resize = screen.getByRole('separator', { name: 'Resize right sidebar' });
+    fireEvent.keyDown(resize, { key: 'ArrowLeft' });
+    expect(right.style.width).toBe('336px');
+    fireEvent.click(within(left).getByRole('tab', { name: 'Library' }));
+    expect(right.style.width).toBe('44px');
+    expect(within(left).getByRole('searchbox')).toBeTruthy();
+  });
+
+  it('previews a thumbnail after a delay, supports pinning, and keeps keyboard activation available', async () => {
+    vi.useFakeTimers();
+    try {
+      const image = createImage('portrait');
+      const prompt = 'a long prompt '.repeat(80);
+      image.metadata!.normalizedMetadata!.prompt = prompt;
+      const noPrompt = createImage('wide');
+      noPrompt.metadata!.normalizedMetadata!.prompt = '';
+      const onViewFullMetadata = vi.fn();
+      render(<ComfyUIWorkspace image={image} navigationImages={[image, noPrompt]} isActive={false}
+        onOpenQueue={vi.fn()} onOpenSettings={vi.fn()} onViewFullMetadata={onViewFullMetadata} />);
+      const thumbnail = screen.getByRole('button', { name: /^Inspect portrait\.png/ });
+      fireEvent.click(screen.getByRole('button', { name: 'Large thumbnails' }));
+      expect(thumbnail.querySelector('img')?.parentElement?.className).toContain('w-[72px]');
+      fireEvent.pointerEnter(thumbnail);
+      act(() => vi.advanceTimersByTime(249));
+      expect(screen.queryByRole('group', { name: 'Preview' })).toBeNull();
+      act(() => vi.advanceTimersByTime(1));
+      const card = screen.getByRole('group', { name: 'Preview' });
+      expect(within(card).getByRole('img', { name: 'portrait.png' }).className).toContain('object-contain');
+      expect(card.querySelector('p')?.className).toContain('line-clamp-4');
+      fireEvent.pointerLeave(thumbnail);
+      fireEvent.pointerEnter(card);
+      act(() => vi.advanceTimersByTime(300));
+      expect(screen.getByRole('group', { name: 'Preview' })).toBe(card);
+
+      fireEvent.click(within(card).getByRole('button', { name: 'Pin preview' }));
+      expect(card.querySelector('p')?.textContent).toBe(prompt.trim());
+      await act(async () => { fireEvent.click(within(card).getByRole('button', { name: 'Copy Prompt' })); });
+      expect(window.electronAPI.copyTextToClipboard).toHaveBeenCalledWith(prompt.trim());
+      fireEvent.pointerLeave(card);
+      act(() => vi.advanceTimersByTime(300));
+      expect(screen.getByRole('group', { name: 'Preview' })).toBe(card);
+      fireEvent.keyDown(within(card).getByRole('button', { name: 'Unpin preview' }), { key: 'Escape' });
+      expect(screen.queryByRole('group', { name: 'Preview' })).toBeNull();
+
+      const wide = screen.getByRole('button', { name: /^Inspect wide\.png/ });
+      vi.spyOn(wide, 'matches').mockImplementation(selector => selector === ':focus-visible' || Element.prototype.matches.call(wide, selector));
+      act(() => wide.focus());
+      act(() => vi.advanceTimersByTime(250));
+      expect(screen.getByRole('group', { name: 'Preview' }).querySelector('p')).toBeNull();
+      fireEvent.keyDown(wide, { key: 'Tab' });
+      expect(document.activeElement?.getAttribute('aria-label')).toBe('Pin preview');
+      fireEvent.keyDown(wide, { key: 'Enter' });
+      expect(onViewFullMetadata).toHaveBeenCalledWith(noPrompt, [image, noPrompt]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('allows saving an image without embedded prompt text through authoritative shadow validation', async () => {
     const image = createImage('shadow-only');
     image.metadata!.normalizedMetadata!.prompt = '';
@@ -288,6 +430,42 @@ describe('ComfyUIWorkspace image viewer entry point', () => {
     expect((button as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(button);
     await waitFor(() => expect(promptMocks.save).toHaveBeenCalledWith(image, { directoryPath: 'C:/synthetic', readAuthoritativeShadow: true }));
+  });
+
+  it('delays inline delete with undo and cancels pending deletes on unmount', async () => {
+    vi.useFakeTimers();
+    try {
+      const deleteSpy = vi.spyOn(FileOperations, 'deleteFiles').mockResolvedValue([{ success: true }]);
+      const image = createImage('discard');
+      const { unmount } = render(
+        <ComfyUIWorkspace image={image} navigationImages={[image]} isActive={false} onOpenQueue={vi.fn()} onOpenSettings={vi.fn()} />,
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Delete discard.png' }));
+      expect(deleteSpy).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Undo discard.png' }));
+      act(() => vi.advanceTimersByTime(6000));
+      expect(deleteSpy).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Delete discard.png' }));
+      unmount();
+      act(() => vi.advanceTimersByTime(6000));
+      expect(deleteSpy).not.toHaveBeenCalled();
+
+      render(
+        <ComfyUIWorkspace image={image} navigationImages={[image]} isActive={false} onOpenQueue={vi.fn()} onOpenSettings={vi.fn()} />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Delete discard.png' }));
+      await act(async () => {
+        vi.advanceTimersByTime(5000);
+        await Promise.resolve();
+      });
+      expect(deleteSpy).toHaveBeenCalledTimes(1);
+      expect(deleteSpy).toHaveBeenCalledWith([image]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
 });

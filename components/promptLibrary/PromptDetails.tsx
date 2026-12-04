@@ -1,7 +1,7 @@
 import { useTranslation } from '../../i18n/useTranslation';
 import { translatePromptMessage } from '../../i18n/promptMessages';
 import React, { useEffect, useRef, useState } from 'react';
-import { getPreviewValues, rememberPreviewValues } from '../../services/promptLibrary/sessionDraft';
+import { getPreviewValues, rememberPreviewValues, type PromptDraftContext } from '../../services/promptLibrary/sessionDraft';
 import { Heart, MoreHorizontal, Pencil, X, ChevronLeft, ChevronRight, Search, Plus, Trash2 } from 'lucide-react';
 import type { IndexedImage, PromptEditorData, PromptLibraryItem, SavedPrompt } from '../../types';
 import { allVariables, compilePrompt, normalizeEditor } from '../../services/promptLibrary/core.mjs';
@@ -21,7 +21,7 @@ import { buildSavedPromptSource } from '../../hooks/useSavePrompt';
 import { linkSessionPreview, removeSessionPreview, sessionPreviewFile } from '../../services/promptLibrary/sessionPreviews';
 import PromptPreviewPicker from './PromptPreviewPicker';
 
-export default function PromptDetails({ item, onEdit, onClose, onFavorite, onDuplicate, onRemove, onDuplicates, onViewSource, onFindImages, onPendingSave, onSuggestionDraftChange, renderActions, renderSecondaryActions, onAddToCanvas, workspace = false, onSendSelection, onPrevious, onNext, position }: {
+export default function PromptDetails({ item, onEdit, onClose, onFavorite, onDuplicate, onRemove, onDuplicates, onViewSource, onFindImages, onPendingSave, onSuggestionDraftChange, renderActions, renderSecondaryActions, onAddToCanvas, workspace = false, previewContext, onSendSelection, onPrevious, onNext, position }: {
   item: PromptLibraryItem; onEdit: (latest: PromptLibraryItem) => void; onClose: () => void; onFavorite: (latest: PromptLibraryItem) => void;
   onDuplicate: () => void; onRemove: () => void; onDuplicates: () => void; onViewSource: (path: string) => void | Promise<void>;
   onAddToCanvas?: (item: SavedPrompt, values: Record<string, string>) => void;
@@ -34,6 +34,7 @@ export default function PromptDetails({ item, onEdit, onClose, onFavorite, onDup
   onNext?: () => void;
   position?: string;
   workspace?: boolean;
+  previewContext?: PromptDraftContext;
   onSendSelection?: (text: string) => void;
 }) {
   const { t, language } = useTranslation();
@@ -41,8 +42,11 @@ export default function PromptDetails({ item, onEdit, onClose, onFavorite, onDup
   const block = 'text' in item;
   const preview = usePromptLibraryPreview(item);
   const [previewOpen, setPreviewOpen] = useState(() => localStorage.getItem('imh-prompt-details-preview-open') === 'true');
-  const [values, setValues] = useState<Record<string, string>>(() => workspace ? getPreviewValues('comfyui', 'details:' + item.id) : {});
-  useEffect(() => { if (workspace) rememberPreviewValues('comfyui', 'details:' + item.id, values); }, [workspace, item.id, values]);
+  const previewKey = 'details:' + item.id;
+  const [values, setValues] = useState<Record<string, string>>(() => previewContext ? getPreviewValues(previewContext, previewKey) : {});
+  useEffect(() => {
+    if (previewContext) rememberPreviewValues(previewContext, previewKey, values);
+  }, [previewContext, previewKey, values]);
   const [menu, setMenu] = useState(false);
   const [selection, setSelection] = useState<{ text: string; x: number; y: number } | null>(null);
   const [error, setError] = useState<string | string[]>('');

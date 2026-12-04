@@ -13,14 +13,15 @@ import { copyTextToClipboard } from '../../utils/imageUtils';
 import ComfyUITextActions from './ComfyUITextActions';
 import WorkspaceSearch, { workspaceButtonClass as buttonClass, workspaceCardClass, workspaceFieldClass as fieldClass } from './WorkspaceSearch';
 
-const session = { query: '', kind: '', base: '', favorites: false, selected: '', offset: 0 };
-export default function WorkspaceModels({ active, visiblePanel = true, onAddText }: { active: boolean; visiblePanel?: boolean; onAddText: (text: string, channel: 'positive' | 'negative') => void }) {
+const createSession = () => ({ query: '', kind: '', base: '', favorites: false, selected: '', offset: 0 });
+const sessions = { left: createSession(), right: createSession() };
+export default function WorkspaceModels({ side = 'left', active, visiblePanel = true, onAddText }: { side?: 'left' | 'right'; active: boolean; visiblePanel?: boolean; onAddText: (text: string, channel: 'positive' | 'negative') => void }) {
   const { t } = useTranslation();
   const access = useFeatureAccess();
-  return access.canUseModelManager ? <ModelCatalog active={active} visiblePanel={visiblePanel} onAddText={onAddText} /> :
+  return access.canUseModelManager ? <ModelCatalog session={sessions[side]} active={active} visiblePanel={visiblePanel} onAddText={onAddText} /> :
     <div className="space-y-2 p-2 text-xs text-gray-400"><p>{t('integrations.modelProHelp')}</p><button className={buttonClass} onClick={() => access.showProModal('model_manager')}>{t('integrations.exploreModels')}</button></div>;
 }
-function ModelCatalog({ active, visiblePanel, onAddText }: { active: boolean; visiblePanel: boolean; onAddText: (text: string, channel: 'positive' | 'negative') => void }) {
+function ModelCatalog({ session, active, visiblePanel, onAddText }: { session: ReturnType<typeof createSession>; active: boolean; visiblePanel: boolean; onAddText: (text: string, channel: 'positive' | 'negative') => void }) {
   const { t } = useTranslation();
   const manager = useModelManager();
   const [ui, setUi] = useState({ ...session });
