@@ -406,3 +406,50 @@ it('keeps the two Workspace prompt composers and their drafts independent', asyn
     clearDraft('comfyui-right');
   }
 });
+
+it('restores and sends separate prompt detail values from each Workspace sidebar', async () => {
+  const template = 'portrait in {{color}}';
+  const [prompt] = data.prompts;
+  data.prompts = [{
+    ...prompt,
+    id: 'sidebar-color-template',
+    positivePrompt: template,
+    editor: {
+      ...prompt.editor!,
+      document: {
+        ...makeDocument(template),
+        mode: 'template',
+        variables: [{ name: 'color', label: 'Color', type: 'text', defaultValue: '', required: false, options: [] }],
+      },
+    },
+  }];
+  const props = { active: true, request: null, onOpenLibrary: vi.fn(), onViewSource: vi.fn() };
+  const panels = () => <>
+    <section aria-label="Left"><WorkspacePrompts side="left" {...props} /></section>
+    <section aria-label="Right"><WorkspacePrompts side="right" {...props} /></section>
+  </>;
+  const panel = (side: string) => within(screen.getByRole('region', { name: side }));
+  const colorInput = (side: string) => panel(side).getByRole<HTMLInputElement>('textbox', { name: 'Color' });
+  const initial = render(panels());
+
+  fireEvent.click(panel('Left').getByRole('button', { name: 'Prompts', exact: true }));
+  fireEvent.click(await panel('Left').findByRole('button', { name: 'Open Portrait' }));
+  fireEvent.change(colorInput('Left'), { target: { value: 'blue' } });
+
+  fireEvent.click(panel('Right').getByRole('button', { name: 'Prompts', exact: true }));
+  fireEvent.click(await panel('Right').findByRole('button', { name: 'Open Portrait' }));
+  expect(colorInput('Right').value).toBe('');
+  fireEvent.change(colorInput('Right'), { target: { value: 'green' } });
+
+  initial.unmount();
+  render(panels());
+  await panel('Left').findByRole('textbox', { name: 'Color' });
+  for (const [side, color] of [['Left', 'blue'], ['Right', 'green']]) {
+    expect(colorInput(side).value).toBe(color);
+    fireEvent.click(panel(side).getByRole('button', { name: '+ Add to node' }));
+    await waitFor(() => expect(mocks.apply).toHaveBeenLastCalledWith({
+      token: 'field', text: `portrait in ${color}`, mode: 'append', separator: ', ',
+    }));
+    fireEvent.click(panel(side).getByRole('button', { name: 'Prompts', exact: true }));
+  }
+});
