@@ -631,6 +631,7 @@
   "libraryGallery.model": "モデル",
   "libraryGallery.name": "名前",
   "libraryGallery.negativePrompt": "ネガティブプロンプト",
+  "libraryGallery.highestRatedFirst": "評価が高い順",
   "libraryGallery.newestFirst": "新しい順",
   "libraryGallery.nextMonth": "翌月",
   "libraryGallery.nextPage": "次のページ",

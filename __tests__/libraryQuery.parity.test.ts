@@ -76,6 +76,16 @@ describe('shared library query execution', () => {
     expect(ids({ sortOrder: 'random' })).toEqual(ids({ sortOrder: 'random' }));
     expect(ids({ visibleDirectories: [] })).toEqual([]);
   });
+  it('sorts by highest rating, then newest first, with unrated items last', () => {
+    const entries = [
+      image('unrated', { lastModified: 400 }),
+      image('lower-rating', { rating: 2, lastModified: 300 }),
+      image('older-high-rating', { rating: 5, lastModified: 100 }),
+      image('newer-high-rating', { rating: 5, lastModified: 200 }),
+    ];
+    expect(executeWorkerQuery(entries, criteria({ sortOrder: 'rating-desc' })).filteredIds)
+      .toEqual(['newer-high-rating', 'older-high-rating', 'lower-rating', 'unrated']);
+  });
 });
 
 

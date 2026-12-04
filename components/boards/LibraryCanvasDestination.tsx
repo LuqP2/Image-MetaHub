@@ -5,7 +5,7 @@ import hotkeyManager from '../../services/hotkeyManager';
 import { summarizeBoardCriteria } from './BoardInheritedQuerySummary';
 import type { LibraryCanvasCapture } from '../../services/boards/libraryCapture';
 
-const sortKeys = { asc: 'canvas.nameAZ', desc: 'canvas.nameZA', 'date-asc': 'libraryGallery.oldestFirst', 'date-desc': 'libraryGallery.newestFirst', random: 'libraryGallery.random' } as const;
+const sortKeys = { asc: 'canvas.nameAZ', desc: 'canvas.nameZA', 'date-asc': 'libraryGallery.oldestFirst', 'date-desc': 'libraryGallery.newestFirst', 'rating-desc': 'libraryGallery.highestRatedFirst', random: 'libraryGallery.random' } as const;
 
 export default function LibraryCanvasDestination({ capture, error, busy, blocked, retrySave, close, add }: {
   capture: LibraryCanvasCapture | null; error: string | null; busy: boolean; blocked: boolean; retrySave: boolean;

@@ -631,6 +631,7 @@
   "libraryGallery.model": "模型",
   "libraryGallery.name": "名稱",
   "libraryGallery.negativePrompt": "負面提示詞",
+  "libraryGallery.highestRatedFirst": "評分由高到低",
   "libraryGallery.newestFirst": "最新優先",
   "libraryGallery.nextMonth": "下個月",
   "libraryGallery.nextPage": "下一頁",

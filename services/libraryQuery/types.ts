@@ -1,4 +1,4 @@
-import type { AdvancedFilters, ImageRating, InclusionFilterMode, TagMatchMode } from '../../types';
+import type { AdvancedFilters, ImageRating, InclusionFilterMode, SortOrder, TagMatchMode } from '../../types';
 
 export type LibraryQueryImage = {
   id: string;
@@ -56,7 +56,7 @@ export type LibraryWorkerCriteria = {
   favoriteFilterMode: InclusionFilterMode;
   selectedRatings: ImageRating[];
   advancedFilters: AdvancedFilters;
-  sortOrder: 'asc' | 'desc' | 'date-asc' | 'date-desc' | 'random';
+  sortOrder: Exclude<SortOrder, 'relevance'>;
   randomSeed: number;
   selectedFolders: string[];
   excludedFolders: string[];

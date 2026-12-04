@@ -51,6 +51,9 @@
 .board-browser-tile.selected { border-color:rgb(var(--accent)); background:rgb(var(--accent) / .08); outline:none; }
 .board-browser-tile span { font-size:11px; line-height:16px; font-weight:400; color:rgb(var(--gray-300)); }
 .board-browser-tile img { border-radius:2px; }
+.board-browser-preview { position:relative; display:grid; place-items:center; width:100%; height:104px; flex-shrink:0; }
+.board-browser-tile .board-browser-annotations { position:absolute; top:4px; right:4px; display:flex; align-items:center; gap:4px; padding:3px 4px; border-radius:4px; background:#111827e6; pointer-events:none; }
+.board-browser-tile .board-browser-annotations span { color:#f9fafb; }
 .board-inspector { padding:0; min-height:0; display:flex; flex-direction:column; overflow:hidden; background:rgb(var(--gray-900) / .4); border-color:transparent; }
 .board-inspector-header { display:flex; justify-content:space-between; align-items:center; min-height:48px; padding:8px 12px; gap:8px; border-bottom:1px solid var(--board-divider); flex-shrink:0; }
 .board-inspector-header small { font-size:11px; color:rgb(var(--gray-400)); }

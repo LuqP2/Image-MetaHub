@@ -1,12 +1,12 @@
 import type { Translate } from '../i18n/useTranslation';
 import { formatMessage } from '../i18n/messages.mjs';
-import type { IndexedImage } from '../types';
+import type { IndexedImage, SortOrder } from '../types';
 import { formatLocalDateKey } from './dateFilterUtils';
 
 export type ImageGroupByMode = 'none' | 'date' | 'name' | 'session' | 'model' | 'cluster';
 // 'relevance' only appears while a visual search is active; it orders by the
 // search score, so like 'random' it has no groupable buckets.
-export type ImageGroupingSortOrder = 'asc' | 'desc' | 'date-asc' | 'date-desc' | 'random' | 'relevance';
+export type ImageGroupingSortOrder = SortOrder;
 
 export interface ImageGroupingOptions {
   sortOrder?: ImageGroupingSortOrder;

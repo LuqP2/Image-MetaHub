@@ -117,6 +117,10 @@ export function executeLibraryQuery(
 }
 
 export function createLibraryComparator(sortOrder: LibraryWorkerCriteria['sortOrder'], randomSeed: number) {
+  if (sortOrder === 'rating-desc') {
+    return (a: LibrarySortImage, b: LibrarySortImage) =>
+      (b.rating ?? 0) - (a.rating ?? 0) || compareByDateDesc(a, b);
+  }
   if (sortOrder === 'random') {
     const hashes = new Map<string, number>();
     return (a: Pick<LibraryQueryImage, 'id' | 'name' | 'lastModified'>, b: Pick<LibraryQueryImage, 'id' | 'name' | 'lastModified'>) => {
@@ -127,3 +131,5 @@ export function createLibraryComparator(sortOrder: LibraryWorkerCriteria['sortOr
   return sortOrder === 'asc' ? compareByNameAsc : sortOrder === 'desc' ? compareByNameDesc
     : sortOrder === 'date-asc' ? compareByDateAsc : sortOrder === 'date-desc' ? compareByDateDesc : compareById;
 }
+
+type LibrarySortImage = Pick<LibraryQueryImage, 'id' | 'name' | 'lastModified'> & { rating?: LibraryQueryImage['rating'] };

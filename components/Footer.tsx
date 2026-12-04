@@ -379,6 +379,7 @@ const Footer: React.FC<FooterProps> = ({
               <option value="date-asc">{t('libraryGallery.oldestFirst')}</option>
               <option value="asc">A-Z</option>
               <option value="desc">Z-A</option>
+              <option value="rating-desc">{t('libraryGallery.highestRatedFirst')}</option>
               <option value="random">{t('libraryGallery.random')}</option>
               {/* Not user-selectable; shown only so the control reflects an
                   active visual search instead of rendering blank. */}
@@ -396,7 +397,7 @@ const Footer: React.FC<FooterProps> = ({
                 </button>
               </Tooltip>
             )}
-            {sortOrder !== 'random' && (
+            {sortOrder !== 'random' && sortOrder !== 'rating-desc' && (
               <>
                 <label htmlFor="footer-group" className="text-gray-500 hidden md:inline font-medium">{t('libraryGallery.groupLabel')}</label>
                 <select
