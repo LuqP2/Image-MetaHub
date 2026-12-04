@@ -79,7 +79,7 @@ const electronStorage: StateStorage = {
 import { Keymap } from '../types';
 import type { ImageGroupByMode, ImageGroupingSortOrder } from '../utils/imageGrouping';
 
-const VALID_SORT_ORDERS: ImageGroupingSortOrder[] = ['asc', 'desc', 'date-asc', 'date-desc', 'random'];
+const VALID_SORT_ORDERS: ImageGroupingSortOrder[] = ['asc', 'desc', 'date-asc', 'date-desc', 'rating-desc', 'random'];
 const isValidSortOrder = (value: unknown): value is ImageGroupingSortOrder =>
   typeof value === 'string' && (VALID_SORT_ORDERS as string[]).includes(value);
 const VALID_GROUP_BY: ImageGroupByMode[] = ['none', 'date', 'name', 'session', 'model', 'cluster'];

@@ -1,8 +1,9 @@
 import { useTranslation, type MessageKey } from '../../i18n/useTranslation';
 import { useImageStore } from '../../store/useImageStore';
 import Model3DThumbnail from '../Model3DThumbnail';
+import { RatingValueIcons } from '../RatingStars';
 import { boardMediaType } from '../../services/boards/assetResolver';
-import { PanelLeftClose } from 'lucide-react';
+import { Heart, PanelLeftClose } from 'lucide-react';
 import { browserMarqueeIds, BOARD_BROWSER_ROW_HEIGHT } from '../../services/boards/assetSelection';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { useBoardUIStore } from '../../store/useBoardUIStore';
@@ -36,7 +37,15 @@ function AssetTile({ image, selected, onSelect, editable, draggingIds }: { image
     onClick={event => onSelect(event.shiftKey || event.ctrlKey || event.metaKey)} draggable={editable && selected}
     onDragStart={event => { event.dataTransfer.effectAllowed = 'copy'; setInternalImageDragData(event.dataTransfer, image.id, draggingIds.includes(image.id) ? draggingIds : [image.id]); }}
     onDragEnd={clearInternalImageDragData}>
-    {model && !disableThumbnails ? <div className="board-browser-model" style={{ filter: blurred ? 'blur(16px)' : undefined }}><Model3DThumbnail image={image} directoryPath={directoryPath} /></div> : thumbnail?.thumbnailUrl ? <img src={thumbnail.thumbnailUrl} alt="" draggable={false} style={{ filter: blurred ? 'blur(16px)' : undefined }} /> : <span>{t('settings.shortcuts.preview')}</span>}
+    <div className="board-browser-preview">
+      {model && !disableThumbnails ? <div className="board-browser-model" style={{ filter: blurred ? 'blur(16px)' : undefined }}><Model3DThumbnail image={image} directoryPath={directoryPath} /></div> : thumbnail?.thumbnailUrl ? <img src={thumbnail.thumbnailUrl} alt="" draggable={false} style={{ filter: blurred ? 'blur(16px)' : undefined }} /> : <span>{t('settings.shortcuts.preview')}</span>}
+      {(image.isFavorite || image.rating) && (
+        <span className="board-browser-annotations">
+          {image.isFavorite && <Heart size={12} className="fill-current text-rose-300" role="img" aria-label={t('canvas.favorite')} />}
+          {image.rating && <RatingValueIcons value={image.rating} size={10} />}
+        </span>
+      )}
+    </div>
     <span>{getBoardDisplayName(image.name)}</span>
   </button>;
 }

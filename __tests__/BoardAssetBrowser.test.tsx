@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatMessage, languages } from '../i18n/messages.mjs';
 import BoardAssetBrowser from '../components/boards/BoardAssetBrowser';
@@ -14,6 +14,23 @@ beforeEach(() => useSettingsStore.setState({ language: 'en', enableSafeMode: fal
 afterEach(() => { cleanup(); clearInternalImageDragData(); });
 function clearPanelSearch() { fireEvent.change(screen.getByLabelText('Search canvas library'), { target: { value: '' } }); }
 describe('Canvas asset panel', () => {
+  it('shows favorite and rating indicators on asset tiles and updates them with the asset', () => {
+    const rated = boardImage('rated.png', { isFavorite: true, rating: 4 });
+    const unrated = boardImage('unrated.png');
+    const props = { directories: [boardDirectory], editable: true, onAdd: vi.fn() };
+    const view = render(<BoardAssetBrowser {...props} images={[rated, unrated]} />);
+    clearPanelSearch();
+
+    const ratedTile = within(screen.getByTitle(rated.name));
+    expect(ratedTile.getByRole('img', { name: 'Favorite' })).toBeTruthy();
+    expect(ratedTile.getByLabelText(formatMessage('en', 'librarySearch.starCount', { count: 4 }))).toBeTruthy();
+    expect(within(screen.getByTitle(unrated.name)).queryByRole('img', { name: 'Favorite' })).toBeNull();
+
+    view.rerender(<BoardAssetBrowser {...props} images={[{ ...rated, isFavorite: false, rating: 2 }, unrated]} />);
+    expect(ratedTile.queryByRole('img', { name: 'Favorite' })).toBeNull();
+    expect(ratedTile.getByLabelText(formatMessage('en', 'librarySearch.starCount', { count: 2 }))).toBeTruthy();
+  });
+
   it.each(languages)('keeps selected files and the local search unchanged in %s', (language) => {
     const image = boardImage('original {file} 海.png', { models: ['FixtureModel'] });
     const add = vi.fn();

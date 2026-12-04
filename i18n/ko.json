@@ -631,6 +631,7 @@
   "libraryGallery.model": "모델",
   "libraryGallery.name": "이름",
   "libraryGallery.negativePrompt": "네거티브 프롬프트",
+  "libraryGallery.highestRatedFirst": "평점 높은 순",
   "libraryGallery.newestFirst": "최신순",
   "libraryGallery.nextMonth": "다음 달",
   "libraryGallery.nextPage": "다음 페이지",

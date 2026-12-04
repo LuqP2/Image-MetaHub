@@ -1368,7 +1368,7 @@ export interface AdvancedFilters {
  * `relevance` only exists while a visual search is active: it reads the score
  * map produced by the vector search worker rather than a field on the image.
  */
-export type SortOrder = 'asc' | 'desc' | 'date-asc' | 'date-desc' | 'random' | 'relevance';
+export type SortOrder = 'asc' | 'desc' | 'date-asc' | 'date-desc' | 'rating-desc' | 'random' | 'relevance';
 
 export interface EmbeddingModelProgress {
   phase: 'downloading' | 'complete' | 'error' | 'cancelled';

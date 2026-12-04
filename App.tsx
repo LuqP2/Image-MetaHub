@@ -3551,7 +3551,9 @@ export default function App() {
   );
   const canGroupCurrentImages =
     libraryView === 'library' || (libraryView === 'collections' && Boolean(activeCollection));
-  const effectiveImageGroupBy = !relatedImages && canGroupCurrentImages && sortOrder !== 'random' ? groupBy : 'none';
+  const effectiveImageGroupBy = !relatedImages && canGroupCurrentImages && sortOrder !== 'random' && sortOrder !== 'rating-desc'
+    ? groupBy
+    : 'none';
   const imageGroupingSortOrder = sortOrder as ImageGroupingSortOrder;
 
   // Group By model/cluster sections over the WHOLE filtered set (not the current page), so
@@ -5044,7 +5046,7 @@ export default function App() {
                   sortOrder={sortOrder}
                   onSortOrderChange={imageStoreSetSortOrder}
                   onReshuffle={reshuffle}
-                  groupBy={sortOrder === 'random' || sortOrder === 'relevance' ? 'none' : groupBy}
+                  groupBy={sortOrder === 'relevance' ? 'none' : effectiveImageGroupBy}
                   onGroupByChange={setGroupBy}
                   hidePageSize={isSectionedByEntity}
                 />

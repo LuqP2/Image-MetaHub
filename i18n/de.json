@@ -631,6 +631,7 @@
   "libraryGallery.model": "Modell",
   "libraryGallery.name": "Name",
   "libraryGallery.negativePrompt": "Negativer Prompt",
+  "libraryGallery.highestRatedFirst": "Höchste Bewertung zuerst",
   "libraryGallery.newestFirst": "Neueste zuerst",
   "libraryGallery.nextMonth": "Nächster Monat",
   "libraryGallery.nextPage": "Nächste Seite",

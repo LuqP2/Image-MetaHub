@@ -39,6 +39,9 @@ describe('Footer sort/group controls', () => {
     expect(sortSelect.value).toBe('date-desc');
     fireEvent.change(sortSelect, { target: { value: 'asc' } });
     expect(onSortOrderChange).toHaveBeenCalledWith('asc');
+    expect(screen.getByRole('option', { name: 'Highest Rated First' })).toHaveProperty('value', 'rating-desc');
+    fireEvent.change(sortSelect, { target: { value: 'rating-desc' } });
+    expect(onSortOrderChange).toHaveBeenLastCalledWith('rating-desc');
 
     const groupSelect = screen.getByLabelText('Group:') as HTMLSelectElement;
     // Group By exposes the new model/cluster dimensions.

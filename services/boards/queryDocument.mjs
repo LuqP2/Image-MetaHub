@@ -17,7 +17,7 @@ export function normalizeQueryCriteria(input) {
   result.selectedTagsMatchMode = choice(input.selectedTagsMatchMode ?? 'any', ['any', 'all']);
   result.favoriteFilterMode = choice(input.favoriteFilterMode ?? 'neutral', ['neutral', 'include', 'exclude']);
   result.selectedRatings = [...new Set(list(input.selectedRatings ?? []).map(value => choice(value, [1, 2, 3, 4, 5])))];
-  result.sortOrder = choice(input.sortOrder ?? 'date-desc', ['asc', 'desc', 'date-asc', 'date-desc', 'random']);
+  result.sortOrder = choice(input.sortOrder ?? 'date-desc', ['asc', 'desc', 'date-asc', 'date-desc', 'rating-desc', 'random']);
   result.randomSeed = finite(input.randomSeed ?? 42);
   result.includeSubfolders = boolean(input.includeSubfolders ?? true);
   const advanced = input.advancedFilters ?? {};
