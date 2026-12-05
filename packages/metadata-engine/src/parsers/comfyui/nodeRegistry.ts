@@ -107,6 +107,24 @@ function extractConditioningText(
   return typeof widget === 'string' ? widget : null;
 }
 
+const a1111StylePromptText: ParamMappingRule = {
+  source: 'custom_extractor',
+  extractor: (node, state, graph, traverse) =>
+    extractConditioningText(node, state, graph, traverse, 'text', 0),
+};
+
+const a1111StylePromptNode: NodeDefinition = {
+  category: 'CONDITIONING',
+  roles: ['SOURCE'],
+  inputs: { clip: { type: 'CLIP' }, text: { type: 'STRING' } },
+  outputs: { conditioning: { type: 'CONDITIONING' } },
+  param_mapping: {
+    prompt: a1111StylePromptText,
+    negativePrompt: a1111StylePromptText,
+  },
+  widget_order: ['text', 'normalization', 'debug', 'anima_emphasis'],
+};
+
 function extractPixaromaPrompt(node: ParserNode): string | null {
   const last = node.properties?.aiPromptLast as
     { text?: unknown; error?: unknown; muted?: unknown } | undefined;
@@ -459,6 +477,8 @@ export const NodeRegistry: Record<string, NodeDefinition> = {
     },
     widget_order: ['text']
   },
+  A1111Prompt: a1111StylePromptNode,
+  A1111PromptNegative: a1111StylePromptNode,
   TextEncodeQwenImage21: {
     category: 'CONDITIONING', roles: ['SOURCE'],
     inputs: { clip: { type: 'CLIP' }, prompt: { type: 'STRING' }, negative_prompt: { type: 'STRING' } },
