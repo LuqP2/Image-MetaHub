@@ -35,6 +35,20 @@ const side = (value) => {
   if (!['top', 'right', 'bottom', 'left'].includes(value)) fail('Invalid connection side.');
   return value;
 };
+function normalizeThumbnailCamera(value) {
+  const vector = (items, label) => {
+    if (!Array.isArray(items) || items.length !== 3) fail(`Invalid camera ${label}.`);
+    return Array.from(items, item => number(item, label));
+  };
+  if (!record(value) || !['perspective', 'orthographic'].includes(value.projection)) fail('Invalid camera projection.');
+  const position = vector(value.position, 'position');
+  const target = vector(value.target, 'target');
+  const up = vector(value.up, 'up');
+  const zoom = number(value.zoom, 'Camera zoom', Number.MIN_VALUE);
+  const fov = number(value.fov, 'Camera field of view', Number.MIN_VALUE);
+  if (fov >= 180 || up.every(component => component === 0) || position.every((component, index) => component === target[index])) fail('Invalid camera view.');
+  return { projection: value.projection, position, target, up, zoom, fov };
+}
 const metadataFields = new Set(['model', 'loras', 'seed', 'dimensions', 'generator', 'rating', 'prompt']);
 
 export function normalizeBoardLocator(value) {
@@ -153,7 +167,7 @@ export function normalizeBoardDocument(input) {
         }
       }
       if (value.type !== 'shape') return text;
-      if (!['rectangle', 'ellipse', 'diamond'].includes(value.shape)) fail('Invalid shape.');
+      if (!['rectangle', 'ellipse', 'diamond', 'callout', 'arrow'].includes(value.shape)) fail('Invalid shape.');
       if (![1, 2, 4].includes(value.borderWidth)) fail('Invalid border width.');
       if (value.textColor !== undefined) text.textColor = color(value.textColor);
       if (value.cornerRadius !== undefined) {
@@ -161,11 +175,16 @@ export function normalizeBoardDocument(input) {
         if (radius > 24) fail('Rectangle corner radius must not exceed 24.');
         text.cornerRadius = radius;
       }
+      if (value.shape === 'arrow' && value.arrowDirection !== undefined) {
+        if (!['right', 'down', 'left', 'up'].includes(value.arrowDirection)) fail('Invalid arrow direction.');
+        text.arrowDirection = value.arrowDirection;
+      }
       return { ...text, shape: value.shape, borderColor: color(value.borderColor), borderWidth: value.borderWidth };
     }
     if (!['image', 'video', 'audio', 'model3d'].includes(value.mediaType)) fail('Invalid media type.');
     if (!Array.isArray(value.visibleFields) || value.visibleFields.some(field => !metadataFields.has(field))) fail('Invalid visible metadata fields.');
-    return { ...base, reference: normalizeReference(value.reference), name: string(value.name, 'Asset name'), ...(value.label === undefined ? {} : { label: string(value.label, 'Asset label') }), mediaType: value.mediaType, visibleFields: [...new Set(value.visibleFields)] };
+    return { ...base, reference: normalizeReference(value.reference), name: string(value.name, 'Asset name'), ...(value.label === undefined ? {} : { label: string(value.label, 'Asset label') }), mediaType: value.mediaType, visibleFields: [...new Set(value.visibleFields)],
+      ...(value.mediaType === 'model3d' && value.thumbnailCamera !== undefined ? { thumbnailCamera: normalizeThumbnailCamera(value.thumbnailCamera) } : {}) };
   });
   const byId = new Map(objects.map(object => [object.id, object]));
   for (const object of objects) {

@@ -1642,8 +1642,8 @@
   "canvas.queryChangedWait": "查詢已變更。請等待新結果。",
   "canvas.queryChangedRetry": "查詢已變更。請重新擷取快照。",
   "canvas.resultsChanged": "結果已變更。請重新擷取快照。",
-  "canvas.compare": "比較所選影像",
-  "canvas.compareHelp": "選取 2–4 張可用影像進行比較",
+  "canvas.compare": "比較所選項目",
+  "canvas.compareHelp": "選取 2 至 4 個可用檔案進行比較",
   "canvas.untitled": "未命名畫板",
   "canvas.listHelp": "在視覺化畫板上排列參照，並透過即時查詢探索圖庫。",
   "canvas.import": "匯入畫板",
@@ -3647,5 +3647,11 @@
   "batchExport.folderPath": "資料夾路徑",
   "batchExport.chooseFolder": "選擇資料夾",
   "batchExport.replaceFile": "要取代 {path} 的現有檔案嗎？",
-  "batchExport.replace": "取代"
+  "batchExport.replace": "取代",
+  "comparisonPane.videoUnavailable": "無法播放影片",
+  "canvasFeedback.callout": "註解框",
+  "canvasFeedback.arrowDirection": "箭頭方向",
+  "canvasFeedback.editThumbnailView": "設定縮圖視角",
+  "canvasFeedback.useThumbnailView": "使用此視角作為縮圖",
+  "canvasFeedback.resetThumbnailView": "重設縮圖視角"
 }

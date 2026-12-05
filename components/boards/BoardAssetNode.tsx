@@ -27,7 +27,8 @@ export default memo(function BoardAssetNode({ data, selected }: NodeProps<BoardF
   const image = resolution?.image ?? null;
   const isModel = object.type === 'asset' && object.mediaType === 'model3d';
   useThumbnail(isModel ? null : image);
-  const directoryPath = useImageStore(state => state.directories.find(directory => directory.id === image?.directoryId)?.path);
+  const libraryPath = useImageStore(state => state.directories.find(directory => directory.id === image?.directoryId)?.path);
+  const directoryPath = object.type === 'asset' && object.reference.kind === 'external' ? object.reference.locator.directoryPath ?? undefined : libraryPath;
   const thumbnail = useResolvedThumbnail(image);
   const enableSafeMode = useSettingsStore(state => state.enableSafeMode);
   const sensitiveTags = useSettingsStore(state => state.sensitiveTags);
@@ -40,7 +41,8 @@ export default memo(function BoardAssetNode({ data, selected }: NodeProps<BoardF
   return <div className="board-asset" data-prompt-match={!editor.exporting && !!image && prompts.matchedIds.has(image.id) || undefined} data-export-pending={!!image && !isModel && !source && !disableThumbnails && thumbnail?.thumbnailStatus !== 'ready' && thumbnail?.thumbnailStatus !== 'error'} data-export-error={!!image && !isModel && !source && thumbnail?.thumbnailStatus === 'error'} onDoubleClick={() => editor.openAsset?.(object)}>
     <BoardNodeControls selected={!!selected} keepAspectRatio />
     <div className="board-asset-picture" style={{ filter: blurred ? 'blur(20px)' : undefined }}>
-      {image && isModel && !disableThumbnails ? <Model3DThumbnail key={image.id} image={image} directoryPath={directoryPath} eager={editor.exporting} />
+      {image && isModel && !disableThumbnails ? <Model3DThumbnail key={JSON.stringify([image.id, image.lastModified, image.contentModifiedMs, object.thumbnailCamera])}
+        image={image} directoryPath={directoryPath} eager={editor.exporting} camera={object.thumbnailCamera} />
         : image && object.mediaType === 'video' && !editor.exporting && !disableThumbnails ? <BoardVideoPreview key={image.id} image={image} directoryPath={directoryPath} poster={source ?? undefined} />
         : source ? <img src={source} alt={object.name} draggable={false} />
         : <span>{resolution?.status === 'loading' ? t('imageViewer.provenance.loading') : resolution?.status === 'ambiguous' ? t('canvas.chooseReference') : resolution?.status === 'approval-required' ? t('canvasFeedback.approvalRequired') : t('canvas.unavailableAsset', { type: boardMediaLabel(object.mediaType, t) })}</span>}

@@ -1,7 +1,7 @@
 import { facingBoardSides } from './connectionGeometry';
 import { stackMembership, stackSelectionClosure, remapStackMembers } from './stackMembership';
 import { createFrameDetacher } from './smartFrameOperations';
-import type { BoardAssetInput, BoardAssetObject, BoardConnection, BoardDocument, BoardObject, BoardTextObject, BoardTool } from './types';
+import type { BoardAssetInput, BoardAssetObject, BoardConnection, BoardDocument, BoardLinkObject, BoardObject, BoardTextObject, BoardTool } from './types';
 import { normalizeBoardDocument } from './document.mjs';
 import { findFreeBoardPosition, findContainingFrame, getBoardBounds, gridPositions, type BoardPoint, type BoardBounds } from './layout';
 
@@ -10,12 +10,22 @@ const changed = (document: BoardDocument, patch: Partial<BoardDocument>) => norm
 const top = (document: BoardDocument) => Math.max(0, ...document.objects.map(object => object.zIndex));
 
 export function addAssets(document: BoardDocument, assets: BoardAssetInput[], anchor: BoardPoint, automatic = false): BoardDocument {
-  const objects: BoardAssetObject[] = assets.map((asset, index) => ({
-    id: id(), type: 'asset', x: 0, y: 0, width: 280,
-    height: Math.max(100, Math.min(420, asset.width && asset.height ? 280 * asset.height / asset.width : 210)) + 32,
-    zIndex: top(document) + index + 1, frameId: null, reference: asset.reference,
-    name: asset.name, mediaType: asset.mediaType, visibleFields: [],
-  }));
+  return addBoardItems(document, assets, anchor, automatic);
+}
+
+export type BoardDropItem = BoardAssetInput | Pick<BoardLinkObject, 'url' | 'title'>;
+
+export function addBoardItems(document: BoardDocument, items: BoardDropItem[], anchor: BoardPoint, automatic = false): BoardDocument {
+  const firstZIndex = top(document) + 1;
+  const objects = items.map<BoardAssetObject | BoardLinkObject>((item, index) => {
+    const base = { id: id(), x: 0, y: 0, width: 280, zIndex: firstZIndex + index, frameId: null };
+    if ('url' in item) return { ...base, type: 'link', height: 120, url: item.url, title: item.title, color: '#93c5fd' };
+    return {
+      ...base, type: 'asset',
+      height: Math.max(100, Math.min(420, item.width && item.height ? 280 * item.height / item.width : 210)) + 32,
+      reference: item.reference, name: item.name, mediaType: item.mediaType, visibleFields: [],
+    };
+  });
   const initial = gridPositions(objects, { x: 0, y: 0 });
   const size = getBoardBounds(objects.map((object, index) => ({ ...object, ...initial[index] })));
   const point = automatic ? findFreeBoardPosition(document.objects, size, { x: anchor.x - size.width / 2, y: anchor.y - size.height / 2 }) : anchor;
@@ -27,7 +37,7 @@ export function addAssets(document: BoardDocument, assets: BoardAssetInput[], an
 }
 
 export function addText(document: BoardDocument, position: BoardPoint): BoardDocument {
-  const object: BoardTextObject = { id: id(), type: 'text', ...position, width: 280, height: 120, zIndex: top(document) + 1, frameId: null, text: 'Text', fontSize: 24, color: '#e5e7eb' };
+  const object: BoardTextObject = { id: id(), type: 'text', ...position, width: 280, height: 120, zIndex: top(document) + 1, frameId: null, text: '', fontSize: 24, color: '#e5e7eb' };
   object.frameId = findContainingFrame(object, document.objects)?.id ?? null;
   return changed(document, { objects: [...document.objects, object] });
 }

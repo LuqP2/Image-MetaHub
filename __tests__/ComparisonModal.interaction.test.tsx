@@ -106,6 +106,18 @@ describe('ComparisonModal interactions', () => {
     useComparisonUIStore.setState({ ui: defaultComparisonUI() });
   });
 
+  it('returns a mixed video selection to side by side and disables pixel analysis', () => {
+    const image = createImage('image', 'still');
+    const video = { ...createImage('clip', 'video'), name: 'clip.webm', fileType: 'video/webm' };
+    useImageStore.setState({ comparisonImages: [image, video] });
+    useComparisonUIStore.setState({ ui: { ...defaultComparisonUI(), viewMode: 'difference-map' } });
+    render(<ComparisonModal isOpen onClose={vi.fn()} />);
+    expect(screen.getByTestId('pane-clip')).toBeTruthy();
+    expect(screen.queryByTestId('overlay-view')).toBeNull();
+    expect(useComparisonUIStore.getState().ui.viewMode).toBe('side-by-side');
+    expect(screen.queryByRole('button', { name: 'Sync: ON' })).toBeNull();
+  });
+
   it('keeps the follower transform when disabling Sync without rebroadcasting its clamped position', () => {
     const leader = createImage('leader', 'first prompt');
     const follower = createImage('follower', 'second prompt');

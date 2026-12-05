@@ -1,5 +1,5 @@
 import { useTranslation } from '../i18n/useTranslation';
-import { isExrFileName } from '../utils/mediaTypes.js';
+import { isExrFileName, isVideoFileName } from '../utils/mediaTypes.js';
 import { subscribeExrChanged } from '../services/exr/client';
 import { useEffect, useState } from 'react';
 import { IndexedImage } from '../types';
@@ -13,6 +13,7 @@ const useComparisonImageSource = (image: IndexedImage, directoryPath: string, sk
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const thumbnail = useResolvedThumbnail(image);
+  const previewUrl = isVideoFileName(image.name, image.fileType) ? null : thumbnail?.thumbnailUrl ?? null;
   const [exrRevision, setExrRevision] = useState(0);
   useEffect(() => isExrFileName(image.name) ? subscribeExrChanged(() => setExrRevision(n => n + 1)) : undefined, [image.name]);
 
@@ -20,7 +21,6 @@ const useComparisonImageSource = (image: IndexedImage, directoryPath: string, sk
     setDirectoryUnavailable(false);
     if (skip) { setImageUrl(null); setLoadError(null); setIsLoading(false); return; }
     let isMounted = true;
-    const previewUrl = thumbnail?.thumbnailUrl ?? null;
     const hasPreview = Boolean(previewUrl);
     setImageUrl(previewUrl);
     setLoadError(null);
@@ -59,7 +59,7 @@ const useComparisonImageSource = (image: IndexedImage, directoryPath: string, sk
     return () => {
       isMounted = false;
     };
-  }, [image.id, image.handle, image.thumbnailHandle, image.name, thumbnail?.thumbnailUrl, directoryPath, exrRevision, skip]);
+  }, [image.id, image.handle, image.thumbnailHandle, image.name, previewUrl, directoryPath, exrRevision, skip]);
 
   return { imageUrl, loadError: directoryUnavailable ? t('comparison.directoryUnavailable') : loadError, isLoading };
 };

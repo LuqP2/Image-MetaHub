@@ -36,6 +36,41 @@ function resolveFirstTextInput(
   return null;
 }
 
+// The generated text is not stored in ComfyUI's execution prompt. Recover the input
+// that the user submitted, including the wrappers in the official image templates.
+const generatedTextPrompt: ParamMappingRule = {
+  source: 'custom_extractor',
+  extractor: (node, state, graph, traverse) => {
+    const input = node.inputs.prompt;
+    const source = Array.isArray(input) && input[1] === 0 ? graph[input[0]] : null;
+    if (source && source.mode !== 2 && source.mode !== 4) {
+      if (source.class_type === 'StringConcatenate') {
+        const prefix = resolveFirstTextInput(source, state, graph, traverse, ['string_a']);
+        if (prefix?.trimStart().startsWith('You are an expert prompt engineer for text-to-image models.')) {
+          return resolveFirstTextInput(source, state, graph, traverse, ['string_b']);
+        }
+      }
+      if (source.class_type === 'StringReplace' && (source.inputs.find ?? source.widgets_values?.[1]) === '{input text}') {
+        const template = resolveFirstTextInput(source, state, graph, traverse, ['string']);
+        if (template?.includes('{input text}')) {
+          return resolveFirstTextInput(source, state, graph, traverse, ['replace']);
+        }
+      }
+    }
+    return extractConditioningText(node, state, graph, traverse, 'prompt', 0);
+  },
+};
+
+const expandedCaptionPrompt: ParamMappingRule = {
+  source: 'custom_extractor',
+  extractor: (node, state, graph, traverse) => {
+    const source = node.inputs.json_string;
+    const key = node.inputs.key ?? node.widgets_values?.[1];
+    if (key !== 'expanded_caption' || !Array.isArray(source) || source[1] !== 0 || graph[source[0]]?.class_type !== 'TextGenerateV2') return null;
+    return traverse(source, state, graph, []);
+  },
+};
+
 function extractKrea2GroundedPrompt(
   node: ParserNode,
   state: any,
@@ -842,6 +877,21 @@ export const NodeRegistry: Record<string, NodeDefinition> = {
     },
     widget_order: ['string_a', 'string_b', 'delimiter'],
   },
+  TextGenerateV2: {
+    category: 'UTILS',
+    roles: ['SOURCE'],
+    inputs: { prompt: { type: 'STRING' }, system_prompt: { type: 'STRING' } },
+    outputs: { generated_text: { type: 'STRING' }, thinking: { type: 'STRING' } },
+    param_mapping: { prompt: generatedTextPrompt, negativePrompt: generatedTextPrompt },
+  },
+  JsonExtractString: {
+    category: 'UTILS',
+    roles: ['SOURCE'],
+    inputs: { json_string: { type: 'STRING' }, key: { type: 'STRING' } },
+    outputs: { STRING: { type: 'STRING' } },
+    widget_order: ['json_string', 'key'],
+    param_mapping: { prompt: expandedCaptionPrompt, negativePrompt: expandedCaptionPrompt },
+  },
   TextGenerate: {
     category: 'UTILS',
     roles: ['PASS_THROUGH'],
@@ -1592,6 +1642,29 @@ export const NodeRegistry: Record<string, NodeDefinition> = {
   },
 
   // MiniMax H3 conditioning carries prompt text directly or through a string node.
+  MiniMaxH3ImageConditioning: {
+    category: 'CONDITIONING',
+    roles: ['SOURCE'],
+    inputs: { prompt: { type: 'STRING' } },
+    outputs: { positive: { type: 'CONDITIONING' }, latent: { type: 'LATENT' } },
+    widget_order: ['prompt', 'width', 'height'],
+    param_mapping: {
+      prompt: { source: 'custom_extractor', extractor: (node, state, graph, traverse) =>
+        extractConditioningText(node, state, graph, traverse, 'prompt', 0) },
+    },
+  },
+  MinimaxH3ImageNode: {
+    category: 'IO',
+    roles: ['SOURCE'],
+    inputs: { model: { type: 'STRING' }, prompt: { type: 'STRING' } },
+    outputs: { IMAGE: { type: 'IMAGE' }, revised_prompt: { type: 'STRING' } },
+    param_mapping: {
+      prompt: { source: 'custom_extractor', extractor: (node, state, graph, traverse) =>
+        extractConditioningText(node, state, graph, traverse, 'prompt', 1) },
+      model: { source: 'custom_extractor', extractor: (node, state, graph, traverse) =>
+        extractConditioningText(node, state, graph, traverse, 'model', 0) },
+    },
+  },
   MiniMaxH3ReferenceToVideo: {
     category: 'CONDITIONING',
     roles: ['TRANSFORM'],

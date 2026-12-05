@@ -1642,8 +1642,8 @@
   "canvas.queryChangedWait": "查询已更改。请等待新结果。",
   "canvas.queryChangedRetry": "查询已更改。请重新捕获快照。",
   "canvas.resultsChanged": "结果已更改。请重新捕获快照。",
-  "canvas.compare": "比较选中图像",
-  "canvas.compareHelp": "选择 2–4 张可用图像进行比较",
+  "canvas.compare": "比较所选项",
+  "canvas.compareHelp": "选择 2 至 4 个可用文件进行比较",
   "canvas.untitled": "无标题画板",
   "canvas.listHelp": "在可视化画板上整理参考素材，并通过实时查询探索图库。",
   "canvas.import": "导入画板",
@@ -3647,5 +3647,11 @@
   "batchExport.folderPath": "文件夹路径",
   "batchExport.chooseFolder": "选择文件夹",
   "batchExport.replaceFile": "是否替换 {path} 处的现有文件？",
-  "batchExport.replace": "替换"
+  "batchExport.replace": "替换",
+  "comparisonPane.videoUnavailable": "无法播放视频",
+  "canvasFeedback.callout": "标注框",
+  "canvasFeedback.arrowDirection": "箭头方向",
+  "canvasFeedback.editThumbnailView": "设置缩略图视角",
+  "canvasFeedback.useThumbnailView": "使用此视角作为缩略图",
+  "canvasFeedback.resetThumbnailView": "重置缩略图视角"
 }

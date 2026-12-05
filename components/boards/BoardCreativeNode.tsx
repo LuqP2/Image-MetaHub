@@ -1,4 +1,5 @@
 import { useTranslation } from '../../i18n/useTranslation';
+import BoardShapeGraphic from './BoardShapeGraphic';
 import BoardRichText from './BoardRichText';
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { NodeProps } from '@xyflow/react';
@@ -16,6 +17,7 @@ export default memo(function BoardCreativeNode({ data, selected }: NodeProps<Boa
   const textarea = useRef<HTMLTextAreaElement>(null);
   const editing = editor.editable && (localEditing || editor.editingObjectId === object.id);
   useEffect(() => { if (editing && editor.tool && editor.tool !== 'select') { editor.commit(); setEditing(false); editor.editObject?.(null); } }, [editing, editor]);
+  const isArrow = object.type === 'shape' && object.shape === 'arrow';
   const isText = object.type === 'sticky' || object.type === 'shape';
   useLayoutEffect(() => {
     if (object.type !== 'sticky' || !editing || !textarea.current) return;
@@ -26,15 +28,15 @@ export default memo(function BoardCreativeNode({ data, selected }: NodeProps<Boa
   }, [object, editing, editor]);
   if (object.type !== 'sticky' && object.type !== 'shape' && object.type !== 'link') return null;
   const finish = (cancel = false) => { if (cancel) editor.cancel(); else editor.commit(); setEditing(false); editor.editObject?.(null); };
-  const start = () => { if (editor.editable) { editor.begin(); setEditing(true); } };
+  const start = () => { if (editor.editable && !isArrow) { editor.begin(); setEditing(true); } };
   return <div className={`board-creative board-creative--${object.type}`} style={{ fontSize: isText ? object.fontSize : 18 }} onDoubleClick={start}>
     <BoardNodeControls selected={!!selected} />
     {object.type === 'shape' ? <svg className="board-shape-background" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-      {object.shape === 'ellipse' ? <ellipse cx="50" cy="50" rx="49" ry="49" fill={object.color} stroke={object.borderColor} strokeWidth={object.borderWidth} vectorEffect="non-scaling-stroke" />
-        : object.shape === 'diamond' ? <polygon points="50,1 99,50 50,99 1,50" fill={object.color} stroke={object.borderColor} strokeWidth={object.borderWidth} vectorEffect="non-scaling-stroke" />
-          : <rect x="1" y="1" width="98" height="98" rx={Math.min(object.cornerRadius ?? 0, object.width / 2) / object.width * 100} ry={Math.min(object.cornerRadius ?? 0, object.height / 2) / object.height * 100} fill={object.color} stroke={object.borderColor} strokeWidth={object.borderWidth} vectorEffect="non-scaling-stroke" />}
+      <BoardShapeGraphic shape={object.shape} direction={object.arrowDirection} fill={object.color} stroke={object.borderColor} strokeWidth={object.borderWidth}
+        rx={Math.min(object.cornerRadius ?? 0, object.width / 2) / object.width * 100}
+        ry={Math.min(object.cornerRadius ?? 0, object.height / 2) / object.height * 100} />
     </svg> : <div className="board-creative-background" style={{ background: object.type === 'sticky' ? object.color : undefined, borderColor: object.color }} />}
-    <div className={`board-creative-content ${object.type === 'shape' ? `board-shape-text--${object.shape}` : ''}`} style={object.type === 'shape' ? { fontFamily: boardFontFamily(object.fontFamily), color: boardTextColor(object), textAlign: boardTextAlignment(object) } : undefined}>
+    {!isArrow && <div className={`board-creative-content ${object.type === 'shape' ? `board-shape-text--${object.shape}` : ''}`} style={object.type === 'shape' ? { fontFamily: boardFontFamily(object.fontFamily), color: boardTextColor(object), textAlign: boardTextAlignment(object) } : undefined}>
       <div className="board-creative-label" style={object.type === 'shape' ? { backgroundColor: object.backgroundColor ?? undefined, borderRadius: `${Math.min(object.backgroundRoundness ?? 8, 24)}px` } : undefined}>
       {editing ? <>
         <textarea ref={textarea} className="board-creative-input nodrag nopan nowheel" autoFocus aria-label={object.type === 'link' ? t('canvas.linkTitle') : t('canvas.noteText')} value={object.type === 'link' ? object.title : object.text}
@@ -45,6 +47,6 @@ export default memo(function BoardCreativeNode({ data, selected }: NodeProps<Boa
       {object.type === 'link' && object.preview?.imageData && <img className="board-link-preview" src={object.preview.imageData} alt="" draggable={false} />}
       {object.type === 'link' && <small>{new URL(object.url).hostname}</small>}
       {object.type === 'link' && <a className="nodrag nopan board-link-url" href={object.url} target="_blank" rel="noreferrer" onDoubleClick={event => event.stopPropagation()}>{t('canvasFeedback.openLink')}</a>}
-    </div>
+    </div>}
   </div>;
 });

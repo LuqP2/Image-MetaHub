@@ -1642,8 +1642,8 @@
   "canvas.queryChangedWait": "Die Abfrage wurde geändert. Auf neue Ergebnisse warten.",
   "canvas.queryChangedRetry": "Die Abfrage wurde geändert. Den Snapshot erneut erstellen.",
   "canvas.resultsChanged": "Die Ergebnisse haben sich geändert. Den Snapshot erneut erstellen.",
-  "canvas.compare": "Ausgewählte Bilder vergleichen",
-  "canvas.compareHelp": "2–4 verfügbare Bilder zum Vergleichen auswählen",
+  "canvas.compare": "Auswahl vergleichen",
+  "canvas.compareHelp": "Wählen Sie 2–4 verfügbare Dateien zum Vergleichen aus",
   "canvas.untitled": "Unbenanntes Board",
   "canvas.listHelp": "Ordne Referenzen an und erkunde deine Bibliothek mit Live-Abfragen auf einem visuellen Board.",
   "canvas.import": "Board importieren",
@@ -3647,5 +3647,11 @@
   "batchExport.folderPath": "Ordnerpfad",
   "batchExport.chooseFolder": "Ordner auswählen",
   "batchExport.replaceFile": "Vorhandene Datei unter {path} ersetzen?",
-  "batchExport.replace": "Ersetzen"
+  "batchExport.replace": "Ersetzen",
+  "comparisonPane.videoUnavailable": "Video kann nicht abgespielt werden",
+  "canvasFeedback.callout": "Hinweisfeld",
+  "canvasFeedback.arrowDirection": "Pfeilrichtung",
+  "canvasFeedback.editThumbnailView": "Miniaturansicht festlegen",
+  "canvasFeedback.useThumbnailView": "Diese Ansicht als Miniatur verwenden",
+  "canvasFeedback.resetThumbnailView": "Miniaturansicht zurücksetzen"
 }

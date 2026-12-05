@@ -77,6 +77,7 @@ import CollectionFormModal, { CollectionFormValues } from './CollectionFormModal
 import AudioPlayer from './AudioPlayer';
 import ImageAdjustmentPanel from './ImageAdjustmentPanel';
 import Model3DViewer from './Model3DViewer';
+import type { Model3DCameraState } from '../services/model3DCamera';
 import { TextureMapsSection } from './TextureMapsSection';
 import type { IndexedTextureMap } from '../utils/modelTextureMaps';
 import ExrViewer from './ExrViewer';
@@ -175,6 +176,8 @@ const getUsableNormalizedMetadata = (image: IndexedImage): BaseMetadata | undefi
 };
 
 interface ImageModalProps {
+  modelCamera?: Model3DCameraState;
+  onUseModelCamera?: (camera: Model3DCameraState) => void;
   textureMaps?: IndexedTextureMap[];
   onOpenTextureMap?: (image: IndexedImage) => void;
   onOpenLineageImage?: (image: IndexedImage) => void;
@@ -921,6 +924,8 @@ const translateViewer = (key: MessageKey, values?: Record<string, string | numbe
   formatMessage(useSettingsStore.getState().language, key, values);
 
 const ImageModal: React.FC<ImageModalProps> = ({
+  modelCamera,
+  onUseModelCamera,
   hostMode = 'inline',
   modalId,
   image,
@@ -3829,6 +3834,8 @@ const ImageModal: React.FC<ImageModalProps> = ({
                   image={liveImage}
                   directoryPath={directoryPath}
                   modalControls
+                  externalCamera={modelCamera}
+                  onUseCamera={onUseModelCamera}
                   onOpenSourceImage={(targetImage) => {
                     setPreviewImage(targetImage);
                     setSelectedImage(targetImage);

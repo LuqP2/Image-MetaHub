@@ -1,7 +1,10 @@
+import type { Model3DCameraState } from '../model3DCamera';
 import type { BoardSmartFrameObject } from './queryTypes';
 export type { BoardSmartFrameObject } from './queryTypes';
 export type BoardObjectType = 'stack' | 'asset' | 'text' | 'frame' | 'smart-frame' | 'sticky' | 'shape' | 'link' | 'prompt';
-export type BoardTool = 'select' | 'text' | 'frame' | 'connect' | 'sticky' | 'rectangle' | 'ellipse' | 'diamond';
+export type BoardTool = 'select' | 'text' | 'frame' | 'connect' | 'sticky' | BoardShape;
+export type BoardShape = 'rectangle' | 'ellipse' | 'diamond' | 'callout' | 'arrow';
+export type BoardArrowDirection = 'right' | 'down' | 'left' | 'up';
 export type BoardSide = 'top' | 'right' | 'bottom' | 'left';
 export type BoardMediaType = 'image' | 'video' | 'audio' | 'model3d';
 export type BoardMetadataField = 'model' | 'loras' | 'seed' | 'dimensions' | 'generator' | 'rating' | 'prompt';
@@ -41,6 +44,7 @@ export interface BoardAssetObject extends BoardObjectBase {
   label?: string;
   mediaType: BoardMediaType;
   visibleFields: BoardMetadataField[];
+  thumbnailCamera?: Model3DCameraState;
 }
 
 export interface BoardTextObject extends BoardObjectBase {
@@ -66,7 +70,7 @@ export interface BoardStickyObject extends BoardObjectBase {
   type: 'sticky'; text: string; fontSize: number; color: string;
 }
 export interface BoardShapeObject extends BoardObjectBase {
-  type: 'shape'; shape: 'rectangle' | 'ellipse' | 'diamond'; text: string; fontSize: number; color: string; borderColor: string; borderWidth: number;
+  type: 'shape'; shape: BoardShape; arrowDirection?: BoardArrowDirection; text: string; fontSize: number; color: string; borderColor: string; borderWidth: number;
   fontFamily?: string;
   textColor?: string;
   textAlign?: 'left' | 'center' | 'right';

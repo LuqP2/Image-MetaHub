@@ -1642,8 +1642,8 @@
   "canvas.queryChangedWait": "クエリが変更されました。新しい結果をお待ちください。",
   "canvas.queryChangedRetry": "クエリが変更されました。スナップショットを再度作成してください。",
   "canvas.resultsChanged": "結果が変更されました。スナップショットを再度作成してください。",
-  "canvas.compare": "選択した画像を比較",
-  "canvas.compareHelp": "比較する画像を2～4枚選択",
+  "canvas.compare": "選択項目を比較",
+  "canvas.compareHelp": "比較するファイルを2〜4件選択してください",
   "canvas.untitled": "無題のボード",
   "canvas.listHelp": "ビジュアルボード上に参照を配置し、ライブクエリでライブラリを探索できます。",
   "canvas.import": "ボードをインポート",
@@ -3647,5 +3647,11 @@
   "batchExport.folderPath": "フォルダーのパス",
   "batchExport.chooseFolder": "フォルダーを選択",
   "batchExport.replaceFile": "{path} にある既存のファイルを置き換えますか？",
-  "batchExport.replace": "置き換える"
+  "batchExport.replace": "置き換える",
+  "comparisonPane.videoUnavailable": "動画を再生できません",
+  "canvasFeedback.callout": "吹き出し",
+  "canvasFeedback.arrowDirection": "矢印の向き",
+  "canvasFeedback.editThumbnailView": "サムネイルの視点を設定",
+  "canvasFeedback.useThumbnailView": "この視点をサムネイルに使用",
+  "canvasFeedback.resetThumbnailView": "サムネイルの視点をリセット"
 }

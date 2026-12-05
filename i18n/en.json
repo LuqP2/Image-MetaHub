@@ -1642,8 +1642,8 @@
   "canvas.queryChangedWait": "The query changed. Wait for fresh results.",
   "canvas.queryChangedRetry": "The query changed. Try capturing the Snapshot again.",
   "canvas.resultsChanged": "The results changed. Try capturing the Snapshot again.",
-  "canvas.compare": "Compare selected images",
-  "canvas.compareHelp": "Select 2–4 available images to compare",
+  "canvas.compare": "Compare selected",
+  "canvas.compareHelp": "Select 2–4 available files to compare",
   "canvas.untitled": "Untitled board",
   "canvas.listHelp": "Arrange references and explore your library with live queries on a visual board.",
   "canvas.import": "Import board",
@@ -3647,5 +3647,11 @@
   "batchExport.folderPath": "Folder path",
   "batchExport.chooseFolder": "Select folder",
   "batchExport.replaceFile": "Replace the existing file at {path}?",
-  "batchExport.replace": "Replace"
+  "batchExport.replace": "Replace",
+  "comparisonPane.videoUnavailable": "Video playback unavailable",
+  "canvasFeedback.callout": "Callout",
+  "canvasFeedback.arrowDirection": "Arrow direction",
+  "canvasFeedback.editThumbnailView": "Set thumbnail view",
+  "canvasFeedback.useThumbnailView": "Use this view as thumbnail",
+  "canvasFeedback.resetThumbnailView": "Reset thumbnail view"
 }

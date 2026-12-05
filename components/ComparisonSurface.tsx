@@ -8,7 +8,7 @@ import ComparisonPane from './ComparisonPane';
 import ComparisonMetadataPanel from './ComparisonMetadataPanel';
 import ComparisonOverlayView from './ComparisonOverlayView';
 import { getFieldLabel, getMetadataDifferences } from '../utils/metadataComparison';
-import { isModel3DFileName } from '../utils/mediaTypes.js';
+import { isAudioFileName, isModel3DFileName, isVideoFileName } from '../utils/mediaTypes.js';
 import { sameModel3DCamera, relativeModel3DCamera, type Model3DCameraState } from '../services/model3DCamera';
 import { getComparisonDirectories } from '../services/comparisonDirectories';
 import { VisualComparisonMetrics } from '../utils/visualComparison';
@@ -91,7 +91,9 @@ export const ComparisonSurface: FC<ComparisonModalProps & { onGenerate?: (reques
     });
   };
   const imageCount = comparisonImages.length;
-  const supportsOverlayModes = imageCount === 2 && models.length === 0;
+  const timedMediaCount = comparisonImages.filter(image => isVideoFileName(image.name, image.fileType) || isAudioFileName(image.name, image.fileType)).length;
+  const supportsOverlayModes = imageCount === 2 && models.length === 0 && timedMediaCount === 0;
+  const supportsSync = timedMediaCount === 0 || models.length >= 2 || imageCount - timedMediaCount - models.length >= 2;
   const advancedModes = useMemo(
     () => new Set<ComparisonViewMode>(['difference-map', 'flicker', 'loupe', 'edge-difference']),
     []
@@ -206,7 +208,7 @@ export const ComparisonSurface: FC<ComparisonModalProps & { onGenerate?: (reques
           break;
         case 's':
         case 'S':
-          if (viewMode !== 'side-by-side') return;
+          if (viewMode !== 'side-by-side' || !supportsSync) return;
           e.preventDefault();
           setSyncEnabled((prev) => !prev);
           break;
@@ -220,7 +222,7 @@ export const ComparisonSurface: FC<ComparisonModalProps & { onGenerate?: (reques
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [imageCount, isOpen, viewMode]);
+  }, [imageCount, isOpen, supportsSync, viewMode]);
 
   const isSideBySide = viewMode === 'side-by-side';
   const metadataReference = comparisonImages[0]?.metadata?.normalizedMetadata ?? null;
@@ -278,7 +280,7 @@ export const ComparisonSurface: FC<ComparisonModalProps & { onGenerate?: (reques
           </div>
 
           <div className="flex items-center gap-3">
-            <button
+            {supportsSync && <button
               onClick={() => { const enabled = !activeSync; setSyncEnabled(enabled); if (models.length >= 2) setSync3DEnabled(enabled); }}
               disabled={!isSideBySide}
               className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors border ${
@@ -289,7 +291,7 @@ export const ComparisonSurface: FC<ComparisonModalProps & { onGenerate?: (reques
               title={isSideBySide ? t('comparison.syncHint') : t('comparison.syncDisabled')}
             >
               {t('comparison.syncState', { state: activeSync ? 'on' : 'off' })}
-            </button>
+            </button>}
 
             <button
               onClick={handleClose}
@@ -642,8 +644,9 @@ export const ComparisonSurface: FC<ComparisonModalProps & { onGenerate?: (reques
       <div className="absolute bottom-4 left-4 text-xs text-gray-500 hidden md:block">
         <p>
           <kbd className="px-1.5 py-0.5 bg-gray-800 border border-gray-700 rounded">Esc</kbd>{' '}{t('comparison.close')}
-          {' '}•{' '}
-          <kbd className="px-1.5 py-0.5 bg-gray-800 border border-gray-700 rounded">S</kbd>{' '}{t('comparison.toggleSync')}
+          {supportsSync && <>{' '}•{' '}
+            <kbd className="px-1.5 py-0.5 bg-gray-800 border border-gray-700 rounded">S</kbd>{' '}{t('comparison.toggleSync')}
+          </>}
           {imageCount === 2 ? (
             <>
               {' '}•{' '}

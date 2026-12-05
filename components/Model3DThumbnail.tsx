@@ -1,6 +1,7 @@
 import { useTranslation } from '../i18n/useTranslation';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Box } from 'lucide-react';
+import type { Model3DCameraState } from '../services/model3DCamera';
 import type { IndexedImage } from '../types';
 import Model3DViewer from './Model3DViewer';
 import cacheManager from '../services/cacheManager';
@@ -52,12 +53,14 @@ interface Model3DThumbnailProps {
   className?: string;
   variant?: Model3DThumbnailVariant;
   eager?: boolean;
+  camera?: Model3DCameraState;
 }
 
-const Model3DThumbnail: React.FC<Model3DThumbnailProps> = ({ image, directoryPath, className = '', variant = 'grid', eager = false }) => {
+const Model3DThumbnail: React.FC<Model3DThumbnailProps> = ({ image, directoryPath, className = '', variant = 'grid', eager = false, camera }) => {
   const { t } = useTranslation();
   const cacheKey = getModel3DThumbnailId(image, variant);
-  const cacheSafe = isModel3DThumbnailCacheSafe(image.name);
+  const cacheSafe = !camera && isModel3DThumbnailCacheSafe(image.name);
+  const canRender = cacheSafe || !!camera;
   const rootRef = useRef<HTMLDivElement>(null);
   const releaseRef = useRef<(() => void) | null>(null);
   const localThumbnailUrlRef = useRef<string | null>(null);
@@ -105,7 +108,7 @@ const Model3DThumbnail: React.FC<Model3DThumbnailProps> = ({ image, directoryPat
 
   useEffect(() => {
     const node = rootRef.current;
-    if (!cacheSafe || !node || !cacheChecked || thumbnailUrl || failed) return;
+    if (!canRender || !node || !cacheChecked || thumbnailUrl || failed) return;
     let cancelled = false;
     const render = () => {
       void acquireRenderSlot().then((releaseSlot) => {
@@ -130,7 +133,7 @@ const Model3DThumbnail: React.FC<Model3DThumbnailProps> = ({ image, directoryPat
       releaseRef.current?.();
       releaseRef.current = null;
     };
-  }, [cacheChecked, cacheSafe, eager, failed, thumbnailUrl]);
+  }, [cacheChecked, canRender, eager, failed, thumbnailUrl]);
 
   useEffect(() => {
     if (!shouldRender) return;
@@ -160,8 +163,8 @@ const Model3DThumbnail: React.FC<Model3DThumbnailProps> = ({ image, directoryPat
   }, [release]);
 
   return (
-    <div ref={rootRef} data-export-pending={cacheSafe && !thumbnailUrl && !failed} className={`relative h-full w-full overflow-hidden bg-gray-950 ${className}`}>
-      {!cacheSafe ? (
+    <div ref={rootRef} data-export-pending={canRender && !thumbnailUrl && !failed} className={`relative h-full w-full overflow-hidden bg-gray-950 ${className}`}>
+      {!canRender ? (
         <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-gray-950 text-violet-300">
           <Box className="h-7 w-7" />
           <span className="text-[10px] font-medium">{t('modelLibrary.previewNamed', { name: '3D' })}</span>
@@ -174,6 +177,7 @@ const Model3DThumbnail: React.FC<Model3DThumbnailProps> = ({ image, directoryPat
           directoryPath={directoryPath}
           showControls={false}
           compact
+          externalCamera={camera}
           onSnapshot={handleSnapshot}
           onError={handleError}
         />
