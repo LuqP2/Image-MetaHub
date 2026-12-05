@@ -1,8 +1,10 @@
+// @vitest-environment node
 import { afterEach, describe, expect, it } from 'vitest';
 import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
 import { parseImageFile } from '../services/metadataEngine';
+import { parseAiImageMetadata } from '../packages/metadata-engine/src/browser';
 
 let tempDir: string | null = null;
 
@@ -45,6 +47,37 @@ const minimalPng = (chunks: Buffer[]): Buffer => {
     chunk('IEND', Buffer.alloc(0)),
   ]);
 };
+
+describe('A1111 Style Prompt PNG metadata (issue #677)', () => {
+  it('imports the custom positive prompt alongside a standard negative prompt', async () => {
+    const positive = '(paper boat:1.2) BREAK [dawn:dusk:0.5]';
+    const negative = 'motion blur';
+    const prompt = {
+      '1': { class_type: 'A1111Prompt', inputs: { text: positive } },
+      '2': { class_type: 'CLIPTextEncode', inputs: { text: negative } },
+      '3': { class_type: 'KSampler', inputs: { positive: ['1', 0], negative: ['2', 0] } },
+    };
+    const workflow = {
+      nodes: [
+        { id: 1, type: 'A1111Prompt', widgets_values: ['stale editor text', false, false] },
+        { id: 2, type: 'CLIPTextEncode', widgets_values: [negative] },
+      ],
+    };
+    const png = minimalPng([
+      textChunk('prompt', JSON.stringify(prompt)),
+      textChunk('workflow', JSON.stringify(workflow)),
+    ]);
+    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'imh-a1111-style-prompt-'));
+    const filePath = path.join(tempDir, 'a1111-style-prompt.png');
+    await fs.writeFile(filePath, png);
+
+    const expected = { generator: 'ComfyUI', prompt: positive, negativePrompt: negative };
+    expect((await parseImageFile(filePath)).metadata).toMatchObject(expected);
+    expect(await parseAiImageMetadata(new Blob([new Uint8Array(png)]))).toMatchObject({
+      ok: true, normalized: expected,
+    });
+  });
+});
 
 describe('metadataEngine MetaHub PNG chunks', () => {
   it('preserves imagemetahub_data attribution through the CLI parsing path', async () => {
