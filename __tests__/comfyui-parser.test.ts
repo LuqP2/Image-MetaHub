@@ -24,6 +24,29 @@ function loadFixture(name: string): any {
   return JSON.parse(content);
 }
 
+describe('A1111 Style Prompt graph metadata (issue #677)', () => {
+  it('reads linked text and falls back to the prompt widget when execution text is absent', () => {
+    const prompt = {
+      '1': { class_type: 'A1111Prompt', inputs: { text: ['4', 0] } },
+      '2': { class_type: 'A1111PromptNegative', inputs: {} },
+      '3': { class_type: 'KSampler', inputs: { positive: ['1', 0], negative: ['2', 0] } },
+      '4': { class_type: 'PrimitiveStringMultiline', inputs: { value: 'a harbor at dusk' } },
+    };
+    const workflow = {
+      nodes: [
+        { id: 1, type: 'A1111Prompt', widgets_values: ['unused widget text', false, false] },
+        { id: 2, type: 'A1111PromptNegative', widgets_values: ['motion blur', false, false] },
+      ],
+    };
+
+    for (const parse of [resolvePromptFromGraph, resolveEnginePromptFromGraph]) {
+      expect(parse(workflow, prompt)).toMatchObject({
+        prompt: 'a harbor at dusk', negativePrompt: 'motion blur',
+      });
+    }
+  });
+});
+
 describe('MiniMax H3 metadata (issue #594)', () => {
   const expectedPrompt = 'A paper boat floats across a quiet pond';
 
