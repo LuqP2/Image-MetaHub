@@ -1,6 +1,6 @@
 import { useTranslation } from '../../i18n/useTranslation';
 import { reverseConnections } from '../../services/boards/operations';
-import { Copy, Scissors, CopyPlus, Clipboard, Grid2X2, Frame, Download, Layers, Ungroup, Pencil, Trash2, Scan, MousePointer2, StickyNote, Type, Square, Circle, Diamond, Sparkles, PanelTop, type LucideIcon } from 'lucide-react';
+import { Copy, Scissors, CopyPlus, Clipboard, Grid2X2, Frame, Download, Layers, Ungroup, Pencil, Trash2, Scan, MousePointer2, StickyNote, Type, Square, Circle, Diamond, ArrowRight, MessageSquare, Sparkles, PanelTop, type LucideIcon } from 'lucide-react';
 import { visualGroupingCandidates } from '../../services/boards/visualGroupOperations';
 import { createStack, unstack } from '../../services/boards/stackOperations';
 import { stackableImages } from '../../services/boards/stackMembership';
@@ -15,12 +15,12 @@ import BoardSelectionStyles from './BoardSelectionStyles';
 import { useBoardEditor } from './BoardEditorContext';
 import { useBoardUIStore } from '../../store/useBoardUIStore';
 
-export const creationTools = ['sticky', 'text', 'rectangle', 'ellipse', 'diamond', 'frame'] as const;
+export const creationTools = ['sticky', 'text', 'rectangle', 'ellipse', 'diamond', 'callout', 'arrow', 'frame'] as const;
 export interface BoardMenuPosition { x: number; y: number; point: BoardPoint; kind: 'pane' | 'selection' | 'edge' | 'create' }
 export default function BoardContextMenu({ boardId, menu, close, create, fit, autoGroup, changeBackground }: { boardId: string; menu: BoardMenuPosition; close(): void; create(tool: BoardTool, point: BoardPoint): void; fit(): void; autoGroup?(ids?: string[]): void; changeBackground?(): void }) {
   const { t } = useTranslation();
   const menuKeys = { 'Reverse direction': 'canvasFeedback.reverse', Copy: 'settings.native.copy', Cut: 'settings.native.cut', Duplicate: 'imageViewer.editor.duplicate', Paste: 'settings.native.paste', 'Arrange in grid': 'canvas.arrangeGrid', 'Create frame': 'canvas.createFrame', 'Export selection as PNG': 'canvas.exportSelectionPng', 'Export board as PNG': 'canvas.exportBoardPng', Stack: 'canvas.stack', Unstack: 'canvas.unstack', 'Edit connection': 'canvas.editConnection', Delete: 'libraryGallery.delete', 'Select all': 'canvas.selectAll', 'Fit board': 'canvas.fitBoard', 'Auto-group by visual similarity': 'canvas.autoGroup', 'Change background…': 'canvas.changeBackground', 'Show UI': 'canvas.showUi', 'Hide UI': 'canvas.hideUi' } as const;
-  const toolKeys = { sticky: 'canvas.sticky', text: 'imageViewer.editor.text', rectangle: 'imageViewer.editor.rectangle', ellipse: 'imageViewer.editor.ellipse', diamond: 'canvas.diamond', frame: 'canvas.frame' } as const;
+  const toolKeys = { sticky: 'canvas.sticky', text: 'imageViewer.editor.text', rectangle: 'imageViewer.editor.rectangle', ellipse: 'imageViewer.editor.ellipse', diamond: 'canvas.diamond', callout: 'canvasFeedback.callout', arrow: 'imageViewer.editor.arrow', frame: 'canvas.frame' } as const;
   const editor = useBoardEditor();
   const uiHidden = useBoardUIStore(state => state.uiHidden);
   const root = useRef<HTMLDivElement>(null);
@@ -46,7 +46,7 @@ export default function BoardContextMenu({ boardId, menu, close, create, fit, au
   const shortcuts: Record<string, string> = { Copy: 'C', Cut: 'X', Duplicate: 'D', Paste: 'V', 'Select all': 'A' };
   const commandKey = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
   const icons: Record<string, LucideIcon> = { 'Hide UI': PanelTop, 'Show UI': PanelTop, Copy, Cut: Scissors, Duplicate: CopyPlus, Paste: Clipboard, 'Arrange in grid': Grid2X2, 'Create frame': Frame, 'Export selection as PNG': Download, 'Export board as PNG': Download, Stack: Layers, Unstack: Ungroup, 'Edit connection': Pencil, Delete: Trash2, 'Select all': MousePointer2, 'Fit board': Scan, 'Auto-group by visual similarity': Sparkles };
-  const creationIcons = { sticky: StickyNote, text: Type, rectangle: Square, ellipse: Circle, diamond: Diamond, frame: Frame };
+  const creationIcons = { sticky: StickyNote, text: Type, rectangle: Square, ellipse: Circle, diamond: Diamond, callout: MessageSquare, arrow: ArrowRight, frame: Frame };
   const button = (label: keyof typeof menuKeys, action: () => unknown, disabled = false) => {
     const Icon = icons[label] ?? Pencil;
     return <button role="menuitem" aria-label={t(menuKeys[label])} className={`board-menu-item${label === 'Delete' ? ' board-menu-item--danger' : ''}`} disabled={disabled} onClick={() => run(action)}><Icon size={15} aria-hidden="true"/><span>{t(menuKeys[label])}</span>{shortcuts[label] && <kbd>{commandKey}{shortcuts[label]}</kbd>}{label === 'Delete' && <kbd>{t('promptLibrary.delete')}</kbd>}</button>;

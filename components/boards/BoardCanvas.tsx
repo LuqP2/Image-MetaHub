@@ -29,6 +29,7 @@ import { clearInternalImageDragData, getInternalImageDragIds, hasInternalImageDr
 import { applyNodeChanges, Background, ConnectionMode, Panel, ReactFlow, SelectionMode, useReactFlow, useViewport, type NodeChange } from '@xyflow/react';
 import { useBoardStore } from '../../store/useBoardStore';
 import { applyBoardNodeRuntimeChanges, boardToFlow, flowGeometryUpdates, type BoardFlowNode, type BoardNodeRuntime } from '../../services/boards/reactFlowAdapter';
+import BoardShapeGraphic from './BoardShapeGraphic';
 import { drawBoardObject, updateObjects } from '../../services/boards/operations';
 import { findContainingFrame, type BoardPoint } from '../../services/boards/layout';
 import BoardAssetNode from './BoardAssetNode';
@@ -52,7 +53,7 @@ export default function BoardCanvas({ boardId, onFitAll = () => {} }: { boardId:
 
 function BoardCanvasContent({ boardId, onFitAll }: { boardId: string; onFitAll: () => void }) {
   const { t, language } = useTranslation();
-  const toolKeys = { sticky: 'canvas.sticky', text: 'imageViewer.editor.text', rectangle: 'imageViewer.editor.rectangle', ellipse: 'imageViewer.editor.ellipse', diamond: 'canvas.diamond', frame: 'canvas.frame' } as const;
+  const toolKeys = { sticky: 'canvas.sticky', text: 'imageViewer.editor.text', rectangle: 'imageViewer.editor.rectangle', ellipse: 'imageViewer.editor.ellipse', diamond: 'canvas.diamond', callout: 'canvasFeedback.callout', arrow: 'imageViewer.editor.arrow', frame: 'canvas.frame' } as const;
   const [backgroundOpen, setBackgroundOpen] = useState(false);
   const prompts = useBoardPrompts();
   const [nodeRuntime, setNodeRuntime] = useState<ReadonlyMap<string, BoardNodeRuntime>>(() => new Map());
@@ -94,7 +95,7 @@ function BoardCanvasContent({ boardId, onFitAll }: { boardId: string; onFitAll: 
     const ids = useBoardStore.getState().sessions[boardId].document.objects.filter(object => !previous.has(object.id)).map(object => object.id);
     state.setSelection(boardId, ids);
     editor.setTool?.('select');
-    if (tool === 'text' || tool === 'sticky') {
+    if (tool === 'text' || tool === 'sticky' || tool === 'callout') {
       state.beginInteraction(boardId); editor.editObject?.(ids[0]);
     } else {
       editor.editObject?.(null);
@@ -297,7 +298,7 @@ function BoardCanvasContent({ boardId, onFitAll }: { boardId: string; onFitAll: 
         const bounds = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.max(1, Math.abs(b.x - a.x)), height: Math.max(1, Math.abs(b.y - a.y)) };
         createObject(drawingTool, bounds, bounds);
       }}>
-      {drawing && <svg viewBox="0 0 100 100" preserveAspectRatio="none" data-shape={drawingTool} className="board-draw-preview" style={{ position: 'absolute', left: Math.min(drawing.start.x, drawing.end.x), top: Math.min(drawing.start.y, drawing.end.y), width: Math.abs(drawing.end.x - drawing.start.x), height: Math.abs(drawing.end.y - drawing.start.y) }} >{drawingTool === 'ellipse' ? <ellipse cx="50" cy="50" rx="49" ry="49" /> : drawingTool === 'diamond' ? <polygon points="50,1 99,50 50,99 1,50" /> : <rect x="1" y="1" width="98" height="98" />}</svg>}
+      {drawing && <svg viewBox="0 0 100 100" preserveAspectRatio="none" data-shape={drawingTool} className="board-draw-preview" style={{ position: 'absolute', left: Math.min(drawing.start.x, drawing.end.x), top: Math.min(drawing.start.y, drawing.end.y), width: Math.abs(drawing.end.x - drawing.start.x), height: Math.abs(drawing.end.y - drawing.start.y) }} ><BoardShapeGraphic shape={drawingTool === 'text' || drawingTool === 'frame' || drawingTool === 'sticky' ? 'rectangle' : drawingTool} /></svg>}
     </div>}
   </div>;
 }

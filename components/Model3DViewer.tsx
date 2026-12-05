@@ -36,6 +36,7 @@ interface Model3DViewerProps {
   className?: string;
   onOpenSourceImage?: (image: IndexedImage) => void;
   onSnapshot?: (blob: Blob) => void;
+  onUseCamera?: (state: Model3DCameraState) => void;
   onError?: (message: string) => void;
 }
 
@@ -380,6 +381,7 @@ const Model3DViewer: React.FC<Model3DViewerProps> = ({
   className = '',
   onOpenSourceImage,
   onSnapshot,
+  onUseCamera,
   onError,
 }) => {
   const { t } = useTranslation();
@@ -728,7 +730,7 @@ const Model3DViewer: React.FC<Model3DViewerProps> = ({
           renderer.render(scene, runtime.activeCamera);
           if (!snapshotTaken && onSnapshotRef.current) {
             snapshotTaken = true;
-            renderer.domElement.toBlob((blob) => blob && onSnapshotRef.current?.(blob), 'image/webp', 0.82);
+            renderer.domElement.toBlob((blob) => { if (!disposed && blob) onSnapshotRef.current?.(blob); }, 'image/webp', 0.82);
           }
           runtime.animationFrame = requestAnimationFrame(render);
         };
@@ -922,6 +924,9 @@ const Model3DViewer: React.FC<Model3DViewerProps> = ({
           <label className={controlButton} title={t('imageViewer.model3d.light', { value: preferences.lightIntensity.toFixed(1) })}>
             <Sun size={14} /><input type="range" aria-label={t('imageViewer.model3d.light', { value: preferences.lightIntensity.toFixed(1) })} min="0" max="8" step="0.1" value={preferences.lightIntensity} onChange={(event) => updatePreference('lightIntensity', Number(event.target.value))} className="w-20" />
           </label>
+          {onUseCamera && <button type="button" className={controlButton} onClick={() => {
+            if (runtimeRef.current) onUseCamera(captureModel3DCamera(runtimeRef.current));
+          }}><Camera size={14} />{t('canvasFeedback.useThumbnailView')}</button>}
           <button type="button" className={controlButton} onClick={fitCamera} title={t('imageViewer.model3d.fitModel')}><Maximize2 size={14} /> {t('settings.viewer.fit')}</button>
           <button type="button" className={controlButton} onClick={fitCamera} aria-label={t('imageViewer.model3d.resetCamera')} title={t('imageViewer.model3d.resetCamera')}><RotateCcw size={14} /></button>
           <label className={controlButton} title={t('imageViewer.model3d.formatWarning')}>

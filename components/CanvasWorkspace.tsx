@@ -3,8 +3,8 @@ import { externalBoardPath, externalBoardReference, loadExternalBoardAsset } fro
 import { getElectronAbsoluteMediaPath } from '../services/mediaSourceCache';
 import { areFilesystemPathsEqual } from '../utils/filesystemPath';
 import { isSupportedMediaFileName } from '../utils/mediaTypes.js';
-import { addAssets } from '../services/boards/operations';
-import type { BoardAssetInput } from '../services/boards/types';
+import { addBoardItems, updateObjects, type BoardDropItem } from '../services/boards/operations';
+import { readWebloc } from '../services/boards/webloc';
 import BoardExternalViewer from './boards/BoardExternalViewer';
 import BoardPromptIntegration from './boards/BoardPromptIntegration';
 import BoardPromptLibrary from './boards/BoardPromptLibrary';
@@ -32,8 +32,8 @@ import { useImageStore } from '../store/useImageStore';
 import { addImagesToBoard } from '../services/boards/commands';
 import { boardMediaType, createBoardAssetReference, resolveLiveBoardImage } from '../services/boards/assetResolver';
 import { getBoardReferenceBaseline } from '../services/boards/referenceSync';
-import { updateObjects } from '../services/boards/operations';
 import type { BoardAssetObject } from '../services/boards/types';
+import type { Model3DCameraState } from '../services/model3DCamera';
 import { findFreeBoardPosition, type BoardPoint } from '../services/boards/layout';
 
 export default function CanvasWorkspace({ loading, onOpenImage, onCompareImages, onOpenPromptLibrary }: { onOpenPromptLibrary?(id: string): void; loading: boolean; onOpenImage(image: IndexedImage, navigationImages: IndexedImage[]): void; onCompareImages(images: IndexedImage[]): void }) {
@@ -52,7 +52,7 @@ export default function CanvasWorkspace({ loading, onOpenImage, onCompareImages,
   const [error, setError] = useState<string | null>(null);
   const [libraryTab, setLibraryTab] = useState<'images' | 'prompts'>('images');
   const [relinkId, setRelinkId] = useState<string | null>(null);
-  const [externalViewer, setExternalViewer] = useState<BoardAssetObject | null>(null);
+  const [boardViewer, setBoardViewer] = useState<{ boardId: string; objectId: string } | null>(null);
   const navigation = useMemo(() => {
     const byId = new Map<string, IndexedImage>();
     session?.document.objects.forEach(object => { if (object.type === 'asset') { const result = resolve(object); if (result.status === 'resolved') byId.set(result.image.id, result.image); } });
@@ -61,9 +61,9 @@ export default function CanvasWorkspace({ loading, onOpenImage, onCompareImages,
   const open = useCallback((object: BoardAssetObject) => {
     const result = resolve(object);
     if (result.status !== 'resolved') return;
-    if (object.reference.kind === 'external') setExternalViewer(object);
+    if (boardId && object.reference.kind === 'external') setBoardViewer({ boardId, objectId: object.id });
     else onOpenImage(result.image, navigation);
-  }, [resolve, onOpenImage, navigation]);
+  }, [boardId, resolve, onOpenImage, navigation]);
   const add = useCallback(async (selected: IndexedImage[], anchor?: BoardPoint) => {
     if (!editable || !boardId) return;
     try { await addImagesToBoard(boardId, selected, directories, anchor); setError(null); }
@@ -72,10 +72,14 @@ export default function CanvasWorkspace({ loading, onOpenImage, onCompareImages,
   const dropFiles = async (files: File[], anchor: BoardPoint) => {
     if (!editable || !boardId) return;
     const destination = boardId;
-    const inputs: BoardAssetInput[] = [];
+    const inputs: BoardDropItem[] = [];
     const ignored: string[] = [];
     for (const file of files) {
       try {
+        if (/\.webloc$/i.test(file.name)) {
+          inputs.push(await readWebloc(file));
+          continue;
+        }
         const path = window.electronAPI?.getPathForFile?.(file);
         if (!path || !isSupportedMediaFileName(file.name)) throw new Error('Unsupported file');
         const existing = images.find(image => { const source = getElectronAbsoluteMediaPath(image); return source && areFilesystemPathsEqual(source, path); });
@@ -94,8 +98,8 @@ export default function CanvasWorkspace({ loading, onOpenImage, onCompareImages,
     }
     const state = useBoardStore.getState();
     if (state.activeBoardId !== destination || !state.sessions[destination] || state.closing || state.sessions[destination].recovering || !editableRef.current) return;
-    if (inputs.length) state.executeOperation(destination, document => addAssets(document, inputs, anchor));
-    setError(ignored.length ? `Could not add: ${ignored.join(', ')}. Drag supported media files rather than folders.` : null);
+    if (inputs.length) state.executeOperation(destination, document => addBoardItems(document, inputs, anchor));
+    setError(ignored.length ? `Could not add: ${ignored.join(', ')}.` : null);
   };
   const pickExternal = async () => {
     if (!editable || !boardId || !selectedAsset) return;
@@ -117,14 +121,28 @@ export default function CanvasWorkspace({ loading, onOpenImage, onCompareImages,
   };
   const selected = session?.document.objects.filter(object => session.selectedObjectIds.includes(object.id)) ?? [];
   const selectedAsset = selected.length === 1 && selected[0].type === 'asset' ? selected[0] : null;
-  const externalViewerImage = externalViewer ? resolve(externalViewer) : null;
+  const viewerObject = boardViewer?.boardId === boardId
+    ? session?.document.objects.find((object): object is BoardAssetObject => object.id === boardViewer?.objectId && object.type === 'asset')
+    : undefined;
+  const viewerImage = viewerObject ? resolve(viewerObject) : null;
+  const viewerDirectory = viewerObject?.reference.kind === 'external'
+    ? viewerObject.reference.locator.directoryPath ?? undefined
+    : directories.find(directory => viewerImage?.status === 'resolved' && directory.id === viewerImage.image.directoryId)?.path;
+  const setThumbnailCamera = (objectId: string, camera?: Model3DCameraState) => {
+    const state = useBoardStore.getState();
+    if (!boardId || state.activeBoardId !== boardId || state.closing || state.sessions[boardId]?.recovering || !editableRef.current) return;
+    state.executeOperation(boardId, document => updateObjects(document, [{ id: objectId, thumbnailCamera: camera }]));
+    setBoardViewer(null);
+  };
   const resolution = selectedAsset ? resolve(selectedAsset) : null;
   const selectedImages = new Map<string, IndexedImage>();
   let invalidSelection = selected.length === 0;
   selected.forEach(object => {
     if (object.type !== 'asset') { invalidSelection = true; return; }
     const result = resolve(object);
-    if (result.status !== 'resolved' || boardMediaType(result.image) !== 'image') { invalidSelection = true; return; }
+    if (result.status !== 'resolved') { invalidSelection = true; return; }
+    const mediaType = boardMediaType(result.image);
+    if (mediaType !== 'image' && mediaType !== 'video') { invalidSelection = true; return; }
     selectedImages.set(result.image.assetId ?? result.image.id, result.image);
   });
   const compareEnabled = !invalidSelection && selectedImages.size >= 2 && selectedImages.size <= 4;
@@ -140,6 +158,10 @@ export default function CanvasWorkspace({ loading, onOpenImage, onCompareImages,
   const libraryBacked = selectedAsset?.reference.kind !== 'external';
   const inspector = resolution?.status === 'resolved' ? <>
     <div className="board-asset-actions"><button className="board-button" onClick={() => selectedAsset && open(selectedAsset)}><ExternalLink size={14}/>{t('canvas.openViewer')}</button>
+      {editable && boardId && selectedAsset?.mediaType === 'model3d' && <>
+        {selectedAsset.reference.kind !== 'external' && <button className="board-button" onClick={() => setBoardViewer({ boardId, objectId: selectedAsset.id })}>{t('canvasFeedback.editThumbnailView')}</button>}
+        {selectedAsset.thumbnailCamera && <button className="board-button" onClick={() => setThumbnailCamera(selectedAsset.id)}>{t('canvasFeedback.resetThumbnailView')}</button>}
+      </>}
     {libraryBacked && <button className="board-button" aria-pressed={Boolean(resolution.image.isFavorite)} onClick={() => { void useImageStore.getState().toggleFavorite(resolution.image.id).catch(cause => setError(String(cause))); }}><Star size={14} fill={resolution.image.isFavorite ? "currentColor" : "none"}/>{t('canvas.favorite')}</button>}</div>
     {libraryBacked && <RatingStars size={16} className="board-rating" rating={resolution.image.rating} onChange={rating => { void useImageStore.getState().setImageRating(resolution.image.id, rating).catch(cause => setError(String(cause))); }} />}
   </> : null;
@@ -209,7 +231,10 @@ export default function CanvasWorkspace({ loading, onOpenImage, onCompareImages,
   };
   return <BoardPromptIntegration key={boardId ?? "list"} images={images} loading={loading} resolve={resolve} editable={editable} onOpenLibrary={onOpenPromptLibrary}><BoardQueryContext.Provider value={queryActions}><div className="flex h-full min-h-0 flex-col">
 
-    {externalViewer && externalViewerImage?.status === 'resolved' && <BoardExternalViewer image={externalViewerImage.image} directoryPath={externalViewer.reference.locator.directoryPath!} close={() => setExternalViewer(null)} />}
+    {viewerObject && viewerImage?.status === 'resolved' && <BoardExternalViewer key={viewerObject.id}
+      image={viewerImage.image} directoryPath={viewerDirectory} close={() => setBoardViewer(null)}
+      modelCamera={viewerObject.thumbnailCamera}
+      onUseModelCamera={editable && viewerObject.mediaType === 'model3d' ? camera => setThumbnailCamera(viewerObject.id, camera) : undefined} />}
     {!canUseCanvas && <div className="border-b border-gray-700 p-2 text-sm"><button onClick={() => showProModal('canvas')}>{t('canvas.enable')}</button></div>}
     {error && <div role="alert" className="border-b border-red-500/40 p-2 text-sm text-red-300">{error}<button className="ml-3 underline" onClick={() => setError(null)}>{t('licensing.dismiss')}</button></div>}
     <BoardWorkspace onDropFiles={(files, anchor) => { void dropFiles(files, anchor); }} editable={canUseCanvas} resolveAsset={resolve} onOpenAsset={open}
@@ -219,6 +244,6 @@ export default function CanvasWorkspace({ loading, onOpenImage, onCompareImages,
       }}
       assetPanel={<div className="flex h-full min-h-0 min-w-0 flex-1 flex-col"><div role="tablist" aria-label={t('canvas.library')} className="flex gap-2 p-2"><button role="tab" aria-selected={libraryTab === 'images' || !!relinkId} className="board-button" onClick={() => setLibraryTab('images')}>{t('librarySearch.images')}</button><button role="tab" aria-selected={libraryTab === 'prompts' && !relinkId} className="board-button" disabled={!!relinkId} onClick={() => setLibraryTab('prompts')}>{t('metadataEditor.prompts')}</button></div><div className="flex min-h-0 flex-1 flex-col">{libraryTab === 'prompts' && !relinkId ? <BoardPromptLibrary editable={editable} /> : <BoardAssetBrowser images={images} directories={directories} editable={editable} onAdd={selected => { void add(selected); }} onPick={relinkId ? image => { void relink(image); } : undefined} onCancelPick={() => setRelinkId(null)} />}</div></div>}
       libraryLocked={Boolean(relinkId)} assetActions={inspector} assetMetadata={metadata} assetStatus={status}
-      selectionActions={selected.length > 0 && selected.every(item => item.type === 'asset' && item.mediaType === 'image') ? <div className="board-selection-actions"><button className="board-button board-button--ghost" title={compareEnabled ? t('canvas.compare') : t('canvas.compareHelp')} disabled={!compareEnabled} onClick={() => canUseComparison ? onCompareImages([...selectedImages.values()]) : showProModal('comparison')}>{t('canvas.compare')}</button></div> : null} />
+      selectionActions={selected.length > 0 && selected.every(item => item.type === 'asset' && (item.mediaType === 'image' || item.mediaType === 'video')) ? <div className="board-selection-actions"><button className="board-button board-button--ghost" title={compareEnabled ? t('canvas.compare') : t('canvas.compareHelp')} disabled={!compareEnabled} onClick={() => canUseComparison ? onCompareImages([...selectedImages.values()]) : showProModal('comparison')}>{t('canvas.compare')}</button></div> : null} />
   </div></BoardQueryContext.Provider></BoardPromptIntegration>;
 }

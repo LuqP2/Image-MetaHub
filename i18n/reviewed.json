@@ -1643,8 +1643,8 @@
     "canvas.queryChangedWait": "1c924427114e55fe431cdccfdfe8192b15243d0375ab53064b8f340b628710e8",
     "canvas.queryChangedRetry": "0253a508920b39d4a00ad2f9f8a95cb1f127a7e051d3f38b0bdd4ef00ef4d1e8",
     "canvas.resultsChanged": "5ced814c8956c836f2c8dbe24ee63b7703650ff646e32ce06b01aad0185d26dc",
-    "canvas.compare": "221c0dee60b3b1fd2333b6621fa6c41efc53aa59db8e653d5c8aa2ba100aa83e",
-    "canvas.compareHelp": "1015e8a350498baeca6b0f09117e3e9f1f2f9c47f710e925821309bc0a2172da",
+    "canvas.compare": "278e02f7903c6d71c9d7a222f834c7fcad94e6efc213dfed2a0deda1f517b0d1",
+    "canvas.compareHelp": "8339429eb41e8939f671f512816e73115e9dcd9252d380642fb6bb7428aeb61d",
     "canvas.untitled": "45991f502caa50ce0d6b0412f9b056aff466d9c170d80582fee3d9d7a2a1aed5",
     "canvas.listHelp": "ccce8b2e34f90595b6691a42ede497a7f67a4b79df0ca84b361dd529320d51eb",
     "canvas.import": "5992f28976947c54d241290632d5e8e3493a42dd774f544a39e86971d1608391",
@@ -3648,7 +3648,13 @@
     "batchExport.folderPath": "98bca2fab915abe0541e612db447c6cf9ad18d1aaa595f052c5d1bf6a697995b",
     "batchExport.chooseFolder": "2ed6bf93669da474bfe4a4ea5d3b29da49725e6327353408847be8d15e6e682e",
     "batchExport.replaceFile": "1de53f06a60db6c32b87d02567e19448ca2f8b3f3834564739b0a81c27a1eb7f",
-    "batchExport.replace": "95e154398a4bc0091aa4d6b607472ac5a89e41fbc84a3a49f823314d6de9eebc"
+    "batchExport.replace": "95e154398a4bc0091aa4d6b607472ac5a89e41fbc84a3a49f823314d6de9eebc",
+    "comparisonPane.videoUnavailable": "c3caaf745aeb64661ccfb42eb00ec855b3632d1a74fba0fc08ee97089bddd63e",
+    "canvasFeedback.callout": "14bfdc0e32aa60d305e6f46424c64d1fbf3a16fad1b41e0d38da221b20736098",
+    "canvasFeedback.arrowDirection": "d1e7dbd1c9e42a2c410b25513fd4bf228564a24c73a3b8c047361486ea7833a6",
+    "canvasFeedback.editThumbnailView": "76ac62c0a9903917c3784a8558c5740a97086b9d4f2ede3c6554e95f235a63f5",
+    "canvasFeedback.useThumbnailView": "1939f0bc8d1ed2966147b74e3ad6cbc734b58f6941c86816eea1002770d81cee",
+    "canvasFeedback.resetThumbnailView": "a9b527bebfbe3c5821225d9f236125dfe50840571951feaca3930b66052ce0e7"
   },
   "pt-BR": {
     "settings.appearance.appearance": "3907fa7f80722a6fc58cd8c1bd30abf7638095d6774f183b6e831b7093957d1b",
@@ -5294,8 +5300,8 @@
     "canvas.queryChangedWait": "1c924427114e55fe431cdccfdfe8192b15243d0375ab53064b8f340b628710e8",
     "canvas.queryChangedRetry": "0253a508920b39d4a00ad2f9f8a95cb1f127a7e051d3f38b0bdd4ef00ef4d1e8",
     "canvas.resultsChanged": "5ced814c8956c836f2c8dbe24ee63b7703650ff646e32ce06b01aad0185d26dc",
-    "canvas.compare": "221c0dee60b3b1fd2333b6621fa6c41efc53aa59db8e653d5c8aa2ba100aa83e",
-    "canvas.compareHelp": "1015e8a350498baeca6b0f09117e3e9f1f2f9c47f710e925821309bc0a2172da",
+    "canvas.compare": "278e02f7903c6d71c9d7a222f834c7fcad94e6efc213dfed2a0deda1f517b0d1",
+    "canvas.compareHelp": "8339429eb41e8939f671f512816e73115e9dcd9252d380642fb6bb7428aeb61d",
     "canvas.untitled": "45991f502caa50ce0d6b0412f9b056aff466d9c170d80582fee3d9d7a2a1aed5",
     "canvas.listHelp": "ccce8b2e34f90595b6691a42ede497a7f67a4b79df0ca84b361dd529320d51eb",
     "canvas.import": "5992f28976947c54d241290632d5e8e3493a42dd774f544a39e86971d1608391",
@@ -7299,7 +7305,13 @@
     "batchExport.folderPath": "98bca2fab915abe0541e612db447c6cf9ad18d1aaa595f052c5d1bf6a697995b",
     "batchExport.chooseFolder": "2ed6bf93669da474bfe4a4ea5d3b29da49725e6327353408847be8d15e6e682e",
     "batchExport.replaceFile": "1de53f06a60db6c32b87d02567e19448ca2f8b3f3834564739b0a81c27a1eb7f",
-    "batchExport.replace": "95e154398a4bc0091aa4d6b607472ac5a89e41fbc84a3a49f823314d6de9eebc"
+    "batchExport.replace": "95e154398a4bc0091aa4d6b607472ac5a89e41fbc84a3a49f823314d6de9eebc",
+    "comparisonPane.videoUnavailable": "c3caaf745aeb64661ccfb42eb00ec855b3632d1a74fba0fc08ee97089bddd63e",
+    "canvasFeedback.callout": "14bfdc0e32aa60d305e6f46424c64d1fbf3a16fad1b41e0d38da221b20736098",
+    "canvasFeedback.arrowDirection": "d1e7dbd1c9e42a2c410b25513fd4bf228564a24c73a3b8c047361486ea7833a6",
+    "canvasFeedback.editThumbnailView": "76ac62c0a9903917c3784a8558c5740a97086b9d4f2ede3c6554e95f235a63f5",
+    "canvasFeedback.useThumbnailView": "1939f0bc8d1ed2966147b74e3ad6cbc734b58f6941c86816eea1002770d81cee",
+    "canvasFeedback.resetThumbnailView": "a9b527bebfbe3c5821225d9f236125dfe50840571951feaca3930b66052ce0e7"
   },
   "ja": {
     "settings.appearance.appearance": "3907fa7f80722a6fc58cd8c1bd30abf7638095d6774f183b6e831b7093957d1b",
@@ -8945,8 +8957,8 @@
     "canvas.queryChangedWait": "1c924427114e55fe431cdccfdfe8192b15243d0375ab53064b8f340b628710e8",
     "canvas.queryChangedRetry": "0253a508920b39d4a00ad2f9f8a95cb1f127a7e051d3f38b0bdd4ef00ef4d1e8",
     "canvas.resultsChanged": "5ced814c8956c836f2c8dbe24ee63b7703650ff646e32ce06b01aad0185d26dc",
-    "canvas.compare": "221c0dee60b3b1fd2333b6621fa6c41efc53aa59db8e653d5c8aa2ba100aa83e",
-    "canvas.compareHelp": "1015e8a350498baeca6b0f09117e3e9f1f2f9c47f710e925821309bc0a2172da",
+    "canvas.compare": "278e02f7903c6d71c9d7a222f834c7fcad94e6efc213dfed2a0deda1f517b0d1",
+    "canvas.compareHelp": "8339429eb41e8939f671f512816e73115e9dcd9252d380642fb6bb7428aeb61d",
     "canvas.untitled": "45991f502caa50ce0d6b0412f9b056aff466d9c170d80582fee3d9d7a2a1aed5",
     "canvas.listHelp": "ccce8b2e34f90595b6691a42ede497a7f67a4b79df0ca84b361dd529320d51eb",
     "canvas.import": "5992f28976947c54d241290632d5e8e3493a42dd774f544a39e86971d1608391",
@@ -10950,7 +10962,13 @@
     "batchExport.folderPath": "98bca2fab915abe0541e612db447c6cf9ad18d1aaa595f052c5d1bf6a697995b",
     "batchExport.chooseFolder": "2ed6bf93669da474bfe4a4ea5d3b29da49725e6327353408847be8d15e6e682e",
     "batchExport.replaceFile": "1de53f06a60db6c32b87d02567e19448ca2f8b3f3834564739b0a81c27a1eb7f",
-    "batchExport.replace": "95e154398a4bc0091aa4d6b607472ac5a89e41fbc84a3a49f823314d6de9eebc"
+    "batchExport.replace": "95e154398a4bc0091aa4d6b607472ac5a89e41fbc84a3a49f823314d6de9eebc",
+    "comparisonPane.videoUnavailable": "c3caaf745aeb64661ccfb42eb00ec855b3632d1a74fba0fc08ee97089bddd63e",
+    "canvasFeedback.callout": "14bfdc0e32aa60d305e6f46424c64d1fbf3a16fad1b41e0d38da221b20736098",
+    "canvasFeedback.arrowDirection": "d1e7dbd1c9e42a2c410b25513fd4bf228564a24c73a3b8c047361486ea7833a6",
+    "canvasFeedback.editThumbnailView": "76ac62c0a9903917c3784a8558c5740a97086b9d4f2ede3c6554e95f235a63f5",
+    "canvasFeedback.useThumbnailView": "1939f0bc8d1ed2966147b74e3ad6cbc734b58f6941c86816eea1002770d81cee",
+    "canvasFeedback.resetThumbnailView": "a9b527bebfbe3c5821225d9f236125dfe50840571951feaca3930b66052ce0e7"
   },
   "de": {
     "settings.appearance.appearance": "3907fa7f80722a6fc58cd8c1bd30abf7638095d6774f183b6e831b7093957d1b",
@@ -12596,8 +12614,8 @@
     "canvas.queryChangedWait": "1c924427114e55fe431cdccfdfe8192b15243d0375ab53064b8f340b628710e8",
     "canvas.queryChangedRetry": "0253a508920b39d4a00ad2f9f8a95cb1f127a7e051d3f38b0bdd4ef00ef4d1e8",
     "canvas.resultsChanged": "5ced814c8956c836f2c8dbe24ee63b7703650ff646e32ce06b01aad0185d26dc",
-    "canvas.compare": "221c0dee60b3b1fd2333b6621fa6c41efc53aa59db8e653d5c8aa2ba100aa83e",
-    "canvas.compareHelp": "1015e8a350498baeca6b0f09117e3e9f1f2f9c47f710e925821309bc0a2172da",
+    "canvas.compare": "278e02f7903c6d71c9d7a222f834c7fcad94e6efc213dfed2a0deda1f517b0d1",
+    "canvas.compareHelp": "8339429eb41e8939f671f512816e73115e9dcd9252d380642fb6bb7428aeb61d",
     "canvas.untitled": "45991f502caa50ce0d6b0412f9b056aff466d9c170d80582fee3d9d7a2a1aed5",
     "canvas.listHelp": "ccce8b2e34f90595b6691a42ede497a7f67a4b79df0ca84b361dd529320d51eb",
     "canvas.import": "5992f28976947c54d241290632d5e8e3493a42dd774f544a39e86971d1608391",
@@ -14601,7 +14619,13 @@
     "batchExport.folderPath": "98bca2fab915abe0541e612db447c6cf9ad18d1aaa595f052c5d1bf6a697995b",
     "batchExport.chooseFolder": "2ed6bf93669da474bfe4a4ea5d3b29da49725e6327353408847be8d15e6e682e",
     "batchExport.replaceFile": "1de53f06a60db6c32b87d02567e19448ca2f8b3f3834564739b0a81c27a1eb7f",
-    "batchExport.replace": "95e154398a4bc0091aa4d6b607472ac5a89e41fbc84a3a49f823314d6de9eebc"
+    "batchExport.replace": "95e154398a4bc0091aa4d6b607472ac5a89e41fbc84a3a49f823314d6de9eebc",
+    "comparisonPane.videoUnavailable": "c3caaf745aeb64661ccfb42eb00ec855b3632d1a74fba0fc08ee97089bddd63e",
+    "canvasFeedback.callout": "14bfdc0e32aa60d305e6f46424c64d1fbf3a16fad1b41e0d38da221b20736098",
+    "canvasFeedback.arrowDirection": "d1e7dbd1c9e42a2c410b25513fd4bf228564a24c73a3b8c047361486ea7833a6",
+    "canvasFeedback.editThumbnailView": "76ac62c0a9903917c3784a8558c5740a97086b9d4f2ede3c6554e95f235a63f5",
+    "canvasFeedback.useThumbnailView": "1939f0bc8d1ed2966147b74e3ad6cbc734b58f6941c86816eea1002770d81cee",
+    "canvasFeedback.resetThumbnailView": "a9b527bebfbe3c5821225d9f236125dfe50840571951feaca3930b66052ce0e7"
   },
   "fr": {
     "settings.appearance.appearance": "3907fa7f80722a6fc58cd8c1bd30abf7638095d6774f183b6e831b7093957d1b",
@@ -16247,8 +16271,8 @@
     "canvas.queryChangedWait": "1c924427114e55fe431cdccfdfe8192b15243d0375ab53064b8f340b628710e8",
     "canvas.queryChangedRetry": "0253a508920b39d4a00ad2f9f8a95cb1f127a7e051d3f38b0bdd4ef00ef4d1e8",
     "canvas.resultsChanged": "5ced814c8956c836f2c8dbe24ee63b7703650ff646e32ce06b01aad0185d26dc",
-    "canvas.compare": "221c0dee60b3b1fd2333b6621fa6c41efc53aa59db8e653d5c8aa2ba100aa83e",
-    "canvas.compareHelp": "1015e8a350498baeca6b0f09117e3e9f1f2f9c47f710e925821309bc0a2172da",
+    "canvas.compare": "278e02f7903c6d71c9d7a222f834c7fcad94e6efc213dfed2a0deda1f517b0d1",
+    "canvas.compareHelp": "8339429eb41e8939f671f512816e73115e9dcd9252d380642fb6bb7428aeb61d",
     "canvas.untitled": "45991f502caa50ce0d6b0412f9b056aff466d9c170d80582fee3d9d7a2a1aed5",
     "canvas.listHelp": "ccce8b2e34f90595b6691a42ede497a7f67a4b79df0ca84b361dd529320d51eb",
     "canvas.import": "5992f28976947c54d241290632d5e8e3493a42dd774f544a39e86971d1608391",
@@ -18252,7 +18276,13 @@
     "batchExport.folderPath": "98bca2fab915abe0541e612db447c6cf9ad18d1aaa595f052c5d1bf6a697995b",
     "batchExport.chooseFolder": "2ed6bf93669da474bfe4a4ea5d3b29da49725e6327353408847be8d15e6e682e",
     "batchExport.replaceFile": "1de53f06a60db6c32b87d02567e19448ca2f8b3f3834564739b0a81c27a1eb7f",
-    "batchExport.replace": "95e154398a4bc0091aa4d6b607472ac5a89e41fbc84a3a49f823314d6de9eebc"
+    "batchExport.replace": "95e154398a4bc0091aa4d6b607472ac5a89e41fbc84a3a49f823314d6de9eebc",
+    "comparisonPane.videoUnavailable": "c3caaf745aeb64661ccfb42eb00ec855b3632d1a74fba0fc08ee97089bddd63e",
+    "canvasFeedback.callout": "14bfdc0e32aa60d305e6f46424c64d1fbf3a16fad1b41e0d38da221b20736098",
+    "canvasFeedback.arrowDirection": "d1e7dbd1c9e42a2c410b25513fd4bf228564a24c73a3b8c047361486ea7833a6",
+    "canvasFeedback.editThumbnailView": "76ac62c0a9903917c3784a8558c5740a97086b9d4f2ede3c6554e95f235a63f5",
+    "canvasFeedback.useThumbnailView": "1939f0bc8d1ed2966147b74e3ad6cbc734b58f6941c86816eea1002770d81cee",
+    "canvasFeedback.resetThumbnailView": "a9b527bebfbe3c5821225d9f236125dfe50840571951feaca3930b66052ce0e7"
   },
   "ko": {
     "settings.appearance.appearance": "3907fa7f80722a6fc58cd8c1bd30abf7638095d6774f183b6e831b7093957d1b",
@@ -19898,8 +19928,8 @@
     "canvas.queryChangedWait": "1c924427114e55fe431cdccfdfe8192b15243d0375ab53064b8f340b628710e8",
     "canvas.queryChangedRetry": "0253a508920b39d4a00ad2f9f8a95cb1f127a7e051d3f38b0bdd4ef00ef4d1e8",
     "canvas.resultsChanged": "5ced814c8956c836f2c8dbe24ee63b7703650ff646e32ce06b01aad0185d26dc",
-    "canvas.compare": "221c0dee60b3b1fd2333b6621fa6c41efc53aa59db8e653d5c8aa2ba100aa83e",
-    "canvas.compareHelp": "1015e8a350498baeca6b0f09117e3e9f1f2f9c47f710e925821309bc0a2172da",
+    "canvas.compare": "278e02f7903c6d71c9d7a222f834c7fcad94e6efc213dfed2a0deda1f517b0d1",
+    "canvas.compareHelp": "8339429eb41e8939f671f512816e73115e9dcd9252d380642fb6bb7428aeb61d",
     "canvas.untitled": "45991f502caa50ce0d6b0412f9b056aff466d9c170d80582fee3d9d7a2a1aed5",
     "canvas.listHelp": "ccce8b2e34f90595b6691a42ede497a7f67a4b79df0ca84b361dd529320d51eb",
     "canvas.import": "5992f28976947c54d241290632d5e8e3493a42dd774f544a39e86971d1608391",
@@ -21903,7 +21933,13 @@
     "batchExport.folderPath": "98bca2fab915abe0541e612db447c6cf9ad18d1aaa595f052c5d1bf6a697995b",
     "batchExport.chooseFolder": "2ed6bf93669da474bfe4a4ea5d3b29da49725e6327353408847be8d15e6e682e",
     "batchExport.replaceFile": "1de53f06a60db6c32b87d02567e19448ca2f8b3f3834564739b0a81c27a1eb7f",
-    "batchExport.replace": "95e154398a4bc0091aa4d6b607472ac5a89e41fbc84a3a49f823314d6de9eebc"
+    "batchExport.replace": "95e154398a4bc0091aa4d6b607472ac5a89e41fbc84a3a49f823314d6de9eebc",
+    "comparisonPane.videoUnavailable": "c3caaf745aeb64661ccfb42eb00ec855b3632d1a74fba0fc08ee97089bddd63e",
+    "canvasFeedback.callout": "14bfdc0e32aa60d305e6f46424c64d1fbf3a16fad1b41e0d38da221b20736098",
+    "canvasFeedback.arrowDirection": "d1e7dbd1c9e42a2c410b25513fd4bf228564a24c73a3b8c047361486ea7833a6",
+    "canvasFeedback.editThumbnailView": "76ac62c0a9903917c3784a8558c5740a97086b9d4f2ede3c6554e95f235a63f5",
+    "canvasFeedback.useThumbnailView": "1939f0bc8d1ed2966147b74e3ad6cbc734b58f6941c86816eea1002770d81cee",
+    "canvasFeedback.resetThumbnailView": "a9b527bebfbe3c5821225d9f236125dfe50840571951feaca3930b66052ce0e7"
   },
   "zh-CN": {
     "settings.appearance.appearance": "3907fa7f80722a6fc58cd8c1bd30abf7638095d6774f183b6e831b7093957d1b",
@@ -23549,8 +23585,8 @@
     "canvas.queryChangedWait": "1c924427114e55fe431cdccfdfe8192b15243d0375ab53064b8f340b628710e8",
     "canvas.queryChangedRetry": "0253a508920b39d4a00ad2f9f8a95cb1f127a7e051d3f38b0bdd4ef00ef4d1e8",
     "canvas.resultsChanged": "5ced814c8956c836f2c8dbe24ee63b7703650ff646e32ce06b01aad0185d26dc",
-    "canvas.compare": "221c0dee60b3b1fd2333b6621fa6c41efc53aa59db8e653d5c8aa2ba100aa83e",
-    "canvas.compareHelp": "1015e8a350498baeca6b0f09117e3e9f1f2f9c47f710e925821309bc0a2172da",
+    "canvas.compare": "278e02f7903c6d71c9d7a222f834c7fcad94e6efc213dfed2a0deda1f517b0d1",
+    "canvas.compareHelp": "8339429eb41e8939f671f512816e73115e9dcd9252d380642fb6bb7428aeb61d",
     "canvas.untitled": "45991f502caa50ce0d6b0412f9b056aff466d9c170d80582fee3d9d7a2a1aed5",
     "canvas.listHelp": "ccce8b2e34f90595b6691a42ede497a7f67a4b79df0ca84b361dd529320d51eb",
     "canvas.import": "5992f28976947c54d241290632d5e8e3493a42dd774f544a39e86971d1608391",
@@ -25554,7 +25590,13 @@
     "batchExport.folderPath": "98bca2fab915abe0541e612db447c6cf9ad18d1aaa595f052c5d1bf6a697995b",
     "batchExport.chooseFolder": "2ed6bf93669da474bfe4a4ea5d3b29da49725e6327353408847be8d15e6e682e",
     "batchExport.replaceFile": "1de53f06a60db6c32b87d02567e19448ca2f8b3f3834564739b0a81c27a1eb7f",
-    "batchExport.replace": "95e154398a4bc0091aa4d6b607472ac5a89e41fbc84a3a49f823314d6de9eebc"
+    "batchExport.replace": "95e154398a4bc0091aa4d6b607472ac5a89e41fbc84a3a49f823314d6de9eebc",
+    "comparisonPane.videoUnavailable": "c3caaf745aeb64661ccfb42eb00ec855b3632d1a74fba0fc08ee97089bddd63e",
+    "canvasFeedback.callout": "14bfdc0e32aa60d305e6f46424c64d1fbf3a16fad1b41e0d38da221b20736098",
+    "canvasFeedback.arrowDirection": "d1e7dbd1c9e42a2c410b25513fd4bf228564a24c73a3b8c047361486ea7833a6",
+    "canvasFeedback.editThumbnailView": "76ac62c0a9903917c3784a8558c5740a97086b9d4f2ede3c6554e95f235a63f5",
+    "canvasFeedback.useThumbnailView": "1939f0bc8d1ed2966147b74e3ad6cbc734b58f6941c86816eea1002770d81cee",
+    "canvasFeedback.resetThumbnailView": "a9b527bebfbe3c5821225d9f236125dfe50840571951feaca3930b66052ce0e7"
   },
   "zh-TW": {
     "settings.appearance.appearance": "3907fa7f80722a6fc58cd8c1bd30abf7638095d6774f183b6e831b7093957d1b",
@@ -27200,8 +27242,8 @@
     "canvas.queryChangedWait": "1c924427114e55fe431cdccfdfe8192b15243d0375ab53064b8f340b628710e8",
     "canvas.queryChangedRetry": "0253a508920b39d4a00ad2f9f8a95cb1f127a7e051d3f38b0bdd4ef00ef4d1e8",
     "canvas.resultsChanged": "5ced814c8956c836f2c8dbe24ee63b7703650ff646e32ce06b01aad0185d26dc",
-    "canvas.compare": "221c0dee60b3b1fd2333b6621fa6c41efc53aa59db8e653d5c8aa2ba100aa83e",
-    "canvas.compareHelp": "1015e8a350498baeca6b0f09117e3e9f1f2f9c47f710e925821309bc0a2172da",
+    "canvas.compare": "278e02f7903c6d71c9d7a222f834c7fcad94e6efc213dfed2a0deda1f517b0d1",
+    "canvas.compareHelp": "8339429eb41e8939f671f512816e73115e9dcd9252d380642fb6bb7428aeb61d",
     "canvas.untitled": "45991f502caa50ce0d6b0412f9b056aff466d9c170d80582fee3d9d7a2a1aed5",
     "canvas.listHelp": "ccce8b2e34f90595b6691a42ede497a7f67a4b79df0ca84b361dd529320d51eb",
     "canvas.import": "5992f28976947c54d241290632d5e8e3493a42dd774f544a39e86971d1608391",
@@ -29205,6 +29247,12 @@
     "batchExport.folderPath": "98bca2fab915abe0541e612db447c6cf9ad18d1aaa595f052c5d1bf6a697995b",
     "batchExport.chooseFolder": "2ed6bf93669da474bfe4a4ea5d3b29da49725e6327353408847be8d15e6e682e",
     "batchExport.replaceFile": "1de53f06a60db6c32b87d02567e19448ca2f8b3f3834564739b0a81c27a1eb7f",
-    "batchExport.replace": "95e154398a4bc0091aa4d6b607472ac5a89e41fbc84a3a49f823314d6de9eebc"
+    "batchExport.replace": "95e154398a4bc0091aa4d6b607472ac5a89e41fbc84a3a49f823314d6de9eebc",
+    "comparisonPane.videoUnavailable": "c3caaf745aeb64661ccfb42eb00ec855b3632d1a74fba0fc08ee97089bddd63e",
+    "canvasFeedback.callout": "14bfdc0e32aa60d305e6f46424c64d1fbf3a16fad1b41e0d38da221b20736098",
+    "canvasFeedback.arrowDirection": "d1e7dbd1c9e42a2c410b25513fd4bf228564a24c73a3b8c047361486ea7833a6",
+    "canvasFeedback.editThumbnailView": "76ac62c0a9903917c3784a8558c5740a97086b9d4f2ede3c6554e95f235a63f5",
+    "canvasFeedback.useThumbnailView": "1939f0bc8d1ed2966147b74e3ad6cbc734b58f6941c86816eea1002770d81cee",
+    "canvasFeedback.resetThumbnailView": "a9b527bebfbe3c5821225d9f236125dfe50840571951feaca3930b66052ce0e7"
   }
 }

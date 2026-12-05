@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import CanvasWorkspace from '../components/CanvasWorkspace';
 import { useBoardQueryActions } from '../components/boards/BoardQueryContext';
@@ -56,7 +56,7 @@ describe('Canvas IMH integration', () => {
     useBoardStore.getState().setSelection(board.id, board.objects.map(object => object.id));
     const compare = vi.fn(); const open = vi.fn();
     render(<CanvasWorkspace loading={false} onOpenImage={open} onCompareImages={compare} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Compare selected images' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Compare selected' }));
     expect(compare).toHaveBeenCalledWith(images);
     act(() => useBoardStore.getState().setSelection(board.id, [board.objects[0].id]));
     fireEvent.click(screen.getByRole('button', { name: 'Open viewer' }));
@@ -66,6 +66,38 @@ describe('Canvas IMH integration', () => {
     const favorite = vi.spyOn(useImageStore.getState(), 'toggleFavorite').mockResolvedValue(undefined);
     fireEvent.click(screen.getByRole('button', { name: 'Favorite' }));
     expect(favorite).toHaveBeenCalledWith(images[0].id); favorite.mockRestore();
+  });
+  it('adds a dropped web location and a media file together and undoes both', async () => {
+    const image = boardImage('reference.png');
+    useImageStore.setState({ images: [image], directories: [boardDirectory] });
+    const board = createBoardDocument();
+    useBoardStore.getState().adoptBoard(board);
+    const previousAPI = window.electronAPI;
+    window.electronAPI = {
+      ...previousAPI, getPathForFile: () => '/synthetic/external.png',
+      boardsAuthorizeDroppedFile: vi.fn().mockResolvedValue({ success: true, data: '/synthetic/external.png' }),
+    } as Window['electronAPI'];
+    vi.mocked(loadExternalBoardAsset).mockResolvedValue({ status: 'resolved', image });
+    const webLocation = (name: string, value: string) => {
+      const text = '<plist version="1.0"><dict><key>URL</key><string>' + value + '</string></dict></plist>';
+      return Object.assign(new File([text], name), { text: async () => text });
+    };
+    try {
+      render(<CanvasWorkspace loading={false} onOpenImage={vi.fn()} onCompareImages={vi.fn()} />);
+      act(() => {
+        const drop = editor.latest?.onDropFiles as (files: File[], point: { x: number; y: number }) => void;
+        drop([webLocation('Reference.webloc', 'https://example.com/?a=1&amp;b=2'),
+          webLocation('Invalid.webloc', 'file:///private'),
+          new File([], 'external.png')], { x: 25, y: 40 });
+      });
+      const current = () => useBoardStore.getState().sessions[board.id].document;
+      await waitFor(() => expect(current().objects).toHaveLength(2));
+      expect(current().objects[0]).toMatchObject({ type: 'link', title: 'Reference', url: 'https://example.com/?a=1&b=2', x: 25, y: 40 });
+      expect(current().objects[1]).toMatchObject({ type: 'asset', name: 'reference.png' });
+      expect(window.electronAPI!.boardsAuthorizeDroppedFile).toHaveBeenCalledTimes(1);
+      act(() => useBoardStore.getState().undo(board.id));
+      expect(current().objects).toHaveLength(0);
+    } finally { window.electronAPI = previousAPI; }
   });
   it('offers file recovery only for an unavailable board reference', () => {
     const image = boardImage('missing.png');
@@ -77,19 +109,22 @@ describe('Canvas IMH integration', () => {
     expect(screen.getByRole('button', { name: 'Locate missing file' })).toBeTruthy();
     expect(screen.getByText('Choose the library file for this board item to restore its reference.')).toBeTruthy();
   });
-  it('retains the comparison gate and rejects multimedia selections', () => {
+  it('allows mixed image and video comparisons behind the existing comparison gate', () => {
     const images = [boardImage('a.png'), boardImage('b.png'), boardImage('clip.mp4')];
     useImageStore.setState({ images, directories: [boardDirectory] });
     const board = addAssets(createBoardDocument(), images.map(image => ({ name: image.name, mediaType: image.name.endsWith('.mp4') ? 'video' : 'image', reference: createBoardAssetReference(image, [boardDirectory]) })), { x: 0, y: 0 });
     useBoardStore.getState().adoptBoard(board);
     useBoardStore.getState().setSelection(board.id, board.objects.slice(0, 2).map(object => object.id));
     feature.canUseComparison = false;
-    render(<CanvasWorkspace loading={false} onOpenImage={vi.fn()} onCompareImages={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Compare selected images' }));
+    const compare = vi.fn();
+    const view = render(<CanvasWorkspace loading={false} onOpenImage={vi.fn()} onCompareImages={compare} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Compare selected' }));
     expect(feature.showProModal).toHaveBeenCalledWith('comparison');
     act(() => useBoardStore.getState().setSelection(board.id, board.objects.map(object => object.id)));
-    expect(screen.queryByRole('button', { name: 'Compare selected images' })).toBeNull();
-    feature.canUseCanvas = false;
+    feature.canUseComparison = true;
+    view.rerender(<CanvasWorkspace loading={false} onOpenImage={vi.fn()} onCompareImages={compare} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Compare selected' }));
+    expect(compare).toHaveBeenCalledWith(images);
   });
 });
 

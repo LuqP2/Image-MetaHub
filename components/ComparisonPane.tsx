@@ -1,7 +1,7 @@
 import { useTranslation } from '../i18n/useTranslation';
 import Model3DViewer from './Model3DViewer';
 import ExrViewer from './ExrViewer';
-import { isExrFileName, isModel3DFileName } from '../utils/mediaTypes.js';
+import { isExrFileName, isModel3DFileName, isVideoFileName } from '../utils/mediaTypes.js';
 import React, { useState, FC } from 'react';
 import { TransformWrapper, TransformComponent } from 'react-zoom-pan-pinch';
 import { ZoomIn, ZoomOut, RotateCcw, AlertCircle, Sparkles, X } from 'lucide-react';
@@ -29,12 +29,45 @@ const ComparisonPane: FC<ComparisonPaneProps> = ({
   const { generateWithA1111, isGenerating } = useGenerateWithA1111();
   const isModel3D = isModel3DFileName(image.name);
   const isExr = isExrFileName(image.name);
+  const isVideo = isVideoFileName(image.name, image.fileType);
+  const [failedVideoUrl, setFailedVideoUrl] = useState<string | null>(null);
   const { imageUrl, loadError } = useComparisonImageSource(image, directoryPath, isExr || isModel3D);
   const { transformRef, applyExternalZoom, isApplyingExternalZoom } =
-    useComparisonZoom(externalZoom, 0.5, !isExr && !isModel3D && !loadError);
+    useComparisonZoom(externalZoom, 0.5, !isExr && !isModel3D && !isVideo && !loadError);
 
   if (isModel3D) return <div className={`relative min-h-0 ${className ?? ''}`} onMouseEnter={() => onHoverChange?.(true)} onMouseLeave={() => onHoverChange?.(false)}><Model3DViewer image={image} directoryPath={directoryPath} externalCamera={externalCamera} onCameraChange={onCameraChange} className="h-full" />{onRemove && <button aria-label={t('comparisonPane.removeFile', { name: image.name })} className="absolute bottom-2 right-2 rounded bg-black/75 px-2 py-1 text-xs text-white" onClick={onRemove}>{t('comparisonPane.remove')}</button>}</div>;
   if (isExr) return <div className={`relative min-h-0 ${className ?? ''}`} onMouseEnter={() => onHoverChange?.(true)} onMouseLeave={() => onHoverChange?.(false)}><ExrViewer image={image} directoryPath={directoryPath} externalZoom={externalZoom} onZoomChange={onZoomChange} />{onRemove && <button className="absolute bottom-8 right-2 rounded bg-black/75 px-2 py-1 text-xs text-white" onClick={onRemove}>{t('comparisonPane.remove')}</button>}</div>;
+  if (isVideo) {
+    const playbackFailed = Boolean(loadError || (imageUrl && imageUrl === failedVideoUrl));
+    return (
+      <div className={`relative flex min-h-0 flex-col bg-black ${className ?? ''}`}
+        onMouseEnter={() => onHoverChange?.(true)} onMouseLeave={() => onHoverChange?.(false)}>
+        {playbackFailed ? (
+          <div role="status" className="flex flex-1 flex-col items-center justify-center gap-2 p-4 text-center">
+            <AlertCircle className="h-8 w-8 text-red-400" />
+            <p className="text-red-300">{t('comparisonPane.videoUnavailable')}</p>
+            {loadError && <p className="text-sm text-gray-400">{loadError}</p>}
+          </div>
+        ) : imageUrl ? (
+          <video key={imageUrl} src={imageUrl} controls playsInline preload="metadata" aria-label={image.name}
+            className="min-h-0 w-full flex-1 object-contain" onError={() => setFailedVideoUrl(imageUrl)}
+            onKeyDown={event => { if (event.key === ' ') event.stopPropagation(); }} />
+        ) : (
+          <div className="flex flex-1 items-center justify-center">
+            <div className="h-10 w-10 animate-spin rounded-full border-4 border-gray-700 border-t-blue-500" />
+          </div>
+        )}
+        <div className="flex items-center justify-between gap-2 bg-gray-950 px-3 py-2">
+          <p className="truncate text-sm text-white" title={image.name}>
+            {imageLabel && <span className="mr-2 text-xs uppercase text-gray-300">{imageLabel}</span>}
+            {image.name}
+          </p>
+          {onRemove && <button type="button" aria-label={t('comparisonPane.removeFromComparison', { name: image.name })}
+            className="rounded p-1 text-white hover:bg-red-600" onClick={onRemove}><X size={16} /></button>}
+        </div>
+      </div>
+    );
+  }
   if (loadError) {
     return (
       <div className={`flex items-center justify-center bg-gray-900/50 ${className ?? ''}`}>
