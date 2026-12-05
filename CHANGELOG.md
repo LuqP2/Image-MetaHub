@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Configurable ComfyUI Workspace Sidebars**: Added an optional, resizable right sidebar alongside the existing left sidebar. Each panel can independently display Library, Prompts, or Models, preserving its own active tab, filters, search, and scroll position. Browse reference images on one side while composing prompts or accessing model trigger words on the other.
+- **Video Comparison**: Compare videos side by side with independent playback and seeking controls, including mixed image and video selections. Video comparison is also available in detached comparison windows.
+- **Canvas Shapes & Web Shortcuts**: Added callout boxes and directional arrows with customizable appearance. Drag XML `.webloc` shortcuts for HTTP or HTTPS URLs from macOS Finder onto Canvas to create Link Cards.
+- **Canvas Custom 3D Thumbnails**: Adjust the camera angle of individual 3D assets and save the current view as their Canvas thumbnail. Each asset card preserves its own camera configuration and can be reset to its default view.
+- **Library Rating Sort**: Added a Highest Rated First sorting option, with unrated assets displayed last and rating order preserved when creating Smart Frames.
+- **Metadata Engine Browser Support**: The browser build can now extract AI generation metadata from JPEG and WebP files as well as PNG files.
+
+### Improved
+
+- **ComfyUI Workspace Image Previews**: Hover over Library thumbnails to inspect larger image previews and positive prompts. Previews can be pinned for reading and copying longer prompts, and each Library panel includes an independent large thumbnail setting.
+- **ComfyUI Workspace Library Controls**: Improved image selection controls and added quick deletion directly from Library rows, with a five-second inline Undo option.
+- **Canvas Library Panel**: Favorite hearts and star ratings are now displayed directly on asset thumbnails, making it easier to identify preferred assets before adding them to a board.
+- **Canvas Text Editing**: Text boxes now automatically expand to accommodate their content as you type. Empty boxes show placeholder text that disappears when you start editing.
+
+### Fixed
+
+- **ComfyUI Native Image Workflow Metadata**: Fixed incorrect or missing prompts in images generated using the official MOSS Image, Krea2 Turbo, and MiniMax H3 Image workflows. Image MetaHub now recovers the original user-submitted prompt when the embedded workflow contains it.
+- **ComfyUI A1111 Style Prompt Metadata**: Added support for Enferlain's A1111 Style Prompt custom nodes, including saved prompt widgets and linked text inputs. Previously indexed images are automatically reprocessed to recover missing prompts.
+- **ComfyUI Connection Indicator**: Fixed the connection status indicator disappearing from the application header when navigating away from the ComfyUI Workspace.
+
 ## [0.24.0] - [2026-11-24]
 
 ### Added
