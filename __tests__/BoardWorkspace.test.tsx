@@ -113,12 +113,13 @@ describe('board workspace flow', () => {
     // The canvas gesture supplies the geometry; selecting a tool only arms it.
     act(() => useBoardStore.getState().executeOperation(id, document => addText(document, { x: 25, y: 50 })));
     const object = useBoardStore.getState().sessions[id].document.objects[0];
+    expect(object).toMatchObject({ type: 'text', text: '' });
     act(() => useBoardStore.getState().setSelection(id, [object.id]));
     fireEvent.change(screen.getByRole('textbox', { name: 'Text', exact: true }), { target: { value: 'Scene one' } });
     fireEvent.blur(screen.getByRole('textbox', { name: 'Text', exact: true }));
     expect(useBoardStore.getState().sessions[id].document.objects[0]).toMatchObject({ text: 'Scene one' });
     fireEvent.click(screen.getByRole('button', { name: 'Undo', exact: true }));
-    expect(useBoardStore.getState().sessions[id].document.objects[0]).toMatchObject({ text: 'Text' });
+    expect(useBoardStore.getState().sessions[id].document.objects[0]).toEqual(object);
     fireEvent.click(screen.getByRole('button', { name: 'Export', exact: true }));
     fireEvent.click(screen.getByRole('button', { name: 'Editable board (.imhboard.json)', exact: true }));
     await waitFor(() => expect(mock.exported).toHaveBeenCalled());
