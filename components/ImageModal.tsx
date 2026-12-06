@@ -61,13 +61,14 @@ import { prepareUserDataForImages, saveShadows } from '../services/userDataPersi
 import { copyEditableMetadata, readEditableMetadataClipboard } from '../services/metadataClipboard';
 import { hasVerifiedTelemetry } from '../utils/telemetryDetection';
 import { getAvifCarrierConflicts } from '../utils/imageMetaHubAvifExtension.mjs';
-import { buildEffectiveMetadata, getEditableMetadataFields } from '../utils/editableMetadata';
+import { buildEffectiveMetadata, getEditableMetadataFields, getMetadataNotes } from '../utils/editableMetadata';
 import { eventMatchesKeybinding, isTypingElement } from '../utils/hotkeyUtils';
 import { useShadowMetadata } from '../hooks/useShadowMetadata';
 import { usePromptBookmark } from '../hooks/useSavePrompt';
 import { MetadataEditorModal, type MetadataEditorDraft } from './MetadataEditorModal';
 import BatchExportModal from './BatchExportModal';
 import ImageLineageSection from './ImageLineageSection';
+import ImageNotes from './ImageNotes';
 import ProvenanceSection from './ProvenanceSection';
 import { getGenerationTypeLabel } from '../utils/imageLineage';
 import RatingStars from './RatingStars';
@@ -1877,6 +1878,12 @@ const ImageModal: React.FC<ImageModalProps> = ({
   }, [applyModalWindowStyles, isFullViewportModal, modalInteraction, scheduleModalWindowPaint]);
 
   const nMeta: BaseMetadata | undefined = getUsableNormalizedMetadata(liveImage);
+  const hasShadowEdits = Object.entries(shadowMetadata ?? {}).some(([key, value]) =>
+    value !== undefined && !['imageId', 'assetId', 'persistenceVersion', 'updatedAt'].includes(key),
+  );
+  useEffect(() => {
+    if (!hasShadowEdits && !isShadowLoading) setShowOriginal(false);
+  }, [hasShadowEdits, isShadowLoading]);
   const canFindSimilar = Boolean(nMeta?.prompt) && Boolean(onFindSimilar);
   const effectiveMetadata = buildEffectiveMetadata(nMeta, shadowMetadata, showOriginal);
   const { isPromptSaved, isBookmarkPending, togglePromptBookmark } = usePromptBookmark(effectiveMetadata?.prompt, effectiveMetadata?.negativePrompt);
@@ -4478,15 +4485,15 @@ const ImageModal: React.FC<ImageModalProps> = ({
 
           {sidebarTab === 'details' ? (
             <div className="space-y-4">
-          {/* MetaHub Save Node Notes - Only if present */}
-          {nMeta?.notes && (
-            <MetadataItem
-              label={t('imageViewer.preview.notesSaveNode')}
-              value={nMeta.notes}
-              isPrompt
-              onCopy={() => copyToClipboard(nMeta.notes || '', 'Notes', true)}
-            />
-          )}
+          <ImageNotes
+            key={liveImage.id}
+            originalNotes={getMetadataNotes(nMeta)}
+            notesOverride={shadowMetadata?.notes}
+            isLoading={isShadowLoading}
+            showOriginal={showOriginal && hasShadowEdits}
+            onSave={(notes) => saveShadowMetadata({ notes })}
+            onCopy={(notes) => void copyToClipboard(notes, t('comparison.notes'))}
+          />
 
           {nMeta ? (
             <div className="space-y-4">
@@ -4676,14 +4683,6 @@ const ImageModal: React.FC<ImageModalProps> = ({
                     )}
                     {(nMeta as any)?._metahub_pro?.project_name && (
                       <MetadataItem label={t('imageViewer.preview.project')} value={(nMeta as any)._metahub_pro.project_name} />
-                    )}
-                    {shadowMetadata?.notes && (
-                      <div className="col-span-2 pt-2 border-t border-gray-700/50 mt-2">
-                         <h4 className="text-xs text-gray-500 uppercase tracking-wider mb-1">{translateViewer('imageViewer.details.workflowNotes')}</h4>
-                         <div className="text-sm text-gray-300 whitespace-pre-wrap font-mono bg-gray-900/50 p-2 rounded border border-gray-800">
-                           {shadowMetadata.notes}
-                         </div>
-                      </div>
                     )}
                   </div>
                 )}
@@ -5027,14 +5026,14 @@ const ImageModal: React.FC<ImageModalProps> = ({
               <h3 className="font-semibold text-lg flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-blue-400" />
                 {translateViewer('imageViewer.details.generationData')}
-                {shadowMetadata && (
+                {hasShadowEdits && (
                   <span className="text-[10px] bg-blue-900/50 text-blue-300 px-1.5 py-0.5 rounded border border-blue-800">
                     {t('imageViewer.preview.edited')}
                   </span>
                 )}
               </h3>
               <div className="flex gap-2">
-                {shadowMetadata && (
+                {hasShadowEdits && (
                   <>
                     <motion.button
                       onClick={() => setShowOriginal(!showOriginal)}

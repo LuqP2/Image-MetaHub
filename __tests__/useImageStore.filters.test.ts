@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Directory, IndexedImage } from '../types';
 import { useImageStore } from '../store/useImageStore';
 import { useSettingsStore } from '../store/useSettingsStore';
+import { patchShadowMetadata } from '../services/userDataPersistenceAdapter';
 
 const directory: Directory = {
   id: 'dir-1',
@@ -146,7 +147,7 @@ class MockSearchWorker {
     }
   });
   readonly terminate = vi.fn();
-  private dataset: Array<{ id: string; catalogText: string; searchText: string }> = [];
+  private dataset: Array<{ id: string; catalogText: string; searchText: string; notesText?: string }> = [];
 
   constructor() {
     mockWorkerInstances.push(this);
@@ -164,10 +165,7 @@ class MockSearchWorker {
         if (catalogMatch) {
           return true;
         }
-        if (!image.searchText) {
-          return false;
-        }
-        return terms.every((term) => image.searchText.includes(term));
+        return terms.every((term) => image.searchText.includes(term) || image.notesText?.includes(term));
       })
       .map((image) => image.id);
   }
@@ -453,6 +451,41 @@ describe('useImageStore tri-state filters', () => {
     await flushSearchWorker();
 
     expect(useImageStore.getState().filteredImages).toEqual([]);
+  });
+
+  it('updates note matches after local edits and reloads saved notes with cached images', async () => {
+    const embedded = createImage({
+      name: 'note-search-embedded.png',
+      metadata: { normalizedMetadata: { notes: 'Original paper texture' } } as IndexedImage['metadata'],
+    });
+    const local = createImage({ name: 'note-search-local.png' });
+    const images = [embedded, local];
+    await patchShadowMetadata(local.id, { set: { notes: 'A local contact sheet' } });
+    useImageStore.setState({ directories: [directory], images });
+    const { hydrateSearchNotesForImages, setSearchQuery } = useImageStore.getState();
+    const matches = () => useImageStore.getState().filteredImages.map(image => image.id);
+
+    await hydrateSearchNotesForImages(images);
+    setSearchQuery('CONTACT sheet');
+    await flushSearchWorker();
+    expect(matches()).toEqual([local.id]);
+
+    setSearchQuery('paper texture');
+    await flushSearchWorker();
+    expect(matches()).toEqual([embedded.id]);
+    await patchShadowMetadata(embedded.id, { set: { notes: 'Edited linen grain' } });
+    expect(matches()).toEqual([]);
+    setSearchQuery('linen grain');
+    await flushSearchWorker();
+    expect(matches()).toEqual([embedded.id]);
+
+    await patchShadowMetadata(embedded.id, { set: { notes: '' } });
+    expect(matches()).toEqual([]);
+    setSearchQuery('paper texture');
+    await flushSearchWorker();
+    expect(matches()).toEqual([]);
+    await patchShadowMetadata(embedded.id, { remove: ['notes'] });
+    expect(matches()).toEqual([embedded.id]);
   });
 
   it('matches LoRA filters when metadata only provides model_name', () => {

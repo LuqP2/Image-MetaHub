@@ -280,10 +280,10 @@ export function compileWorkerPredicate(criteria: LibraryWorkerCriteria): (image:
       }
 
       if (!catalogMatch) {
-        if (!image.searchText) return false;
+        const { searchText } = image;
         let searchMatch = true;
         for (let j = 0; j < searchTerms.length; j++) {
-          if (!image.searchText.includes(searchTerms[j])) {
+          if (!searchText.includes(searchTerms[j]) && !image.notesText?.includes(searchTerms[j])) {
             searchMatch = false;
             break;
           }

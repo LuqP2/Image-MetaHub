@@ -17,7 +17,7 @@ it('matches the Library for checkpoint, LoRA, case-insensitive OR nodes and rati
   const context = { visibleDirectories: [{ id: boardDirectory.id, path: boardDirectory.path }], safeMode: { enableSafeMode: false, blurSensitiveImages: false, sensitiveTags: [] } };
   const criteria = normalizeLibraryQueryCriteria({ selectedModels: ['Flux'], selectedLoras: ['Style'], selectedNodes: ['vaeloader', 'Absent'], selectedRatings: [4] });
   const library = executeLibraryQuery(images.map(toLibraryQueryImage), criteria, context);
-  const lazy = executeLibraryQuery(images.map(toLazyLibraryQueryImage), criteria, context);
+  const lazy = executeLibraryQuery(images.map(image => toLazyLibraryQueryImage(image)), criteria, context);
   expect(library.imageIds).toEqual([images[0].id]);
   expect(lazy.imageIds).toEqual(library.imageIds);
   const document = createSmartFrame(createBoardDocument(), { id: 'frame', criteria });

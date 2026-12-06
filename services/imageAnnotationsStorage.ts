@@ -1379,6 +1379,23 @@ export async function removeImagesFromSmartCollection(
 
 // ===== Shadow Metadata Functions =====
 
+export async function loadLegacyShadowNotes(): Promise<Map<string, { notes: string }>> {
+  const db = await openDatabase();
+  if (!db || !db.objectStoreNames.contains(SHADOW_METADATA_STORE_NAME)) return new Map();
+  return new Promise((resolve, reject) => {
+    const request = db.transaction(SHADOW_METADATA_STORE_NAME, 'readonly')
+      .objectStore(SHADOW_METADATA_STORE_NAME).getAll();
+    request.onsuccess = () => {
+      const notes = new Map<string, { notes: string }>();
+      for (const shadow of request.result as ShadowMetadata[]) {
+        if (typeof shadow.notes === 'string') notes.set(shadow.imageId, { notes: shadow.notes });
+      }
+      resolve(notes);
+    };
+    request.onerror = () => reject(request.error);
+  });
+}
+
 /**
  * Get shadow metadata for an image
  */

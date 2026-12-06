@@ -5,6 +5,10 @@ import { normalizeFacetValue } from '../../utils/facetNormalization';
 import { getImageGenerator, getImageGpuDevice, hasTelemetryData } from '../../utils/analyticsUtils';
 import { hasVerifiedTelemetry } from '../../utils/telemetryDetection';
 import { resolveMediaType } from '../../utils/mediaTypes.js';
+import { getMetadataNotes } from '../../utils/editableMetadata';
+
+export const getLibraryNotesText = (image: IndexedImage, notesOverride?: string): string =>
+    (notesOverride ?? getMetadataNotes(image.metadata?.normalizedMetadata) ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
 
 const getRelativeImagePath = (image: IndexedImage): string => {
     if (!image?.id) return image?.name ?? '';
@@ -52,6 +56,7 @@ export const toLibraryQueryImage = (image: IndexedImage): LibraryQueryImage => {
         name: image.name || '',
         catalogText: buildCatalogSearchText(image),
         searchText: buildCompactSearchText(image),
+        notesText: getLibraryNotesText(image),
         relativePath,
         directoryId: image.directoryId || '',
         directoryName: image.directoryName || '',
@@ -87,7 +92,11 @@ export const toLibraryQueryImage = (image: IndexedImage): LibraryQueryImage => {
 
 /** Renderer-only view: expensive fields are evaluated only after cheaper predicates pass. */
 class LazyLibraryQueryImage implements LibraryQueryImage {
-constructor(private readonly image: IndexedImage) {}
+constructor(private readonly image: IndexedImage, notesOverride?: string) {
+    if (notesOverride !== undefined) {
+        Object.defineProperty(this, 'notesText', { value: getLibraryNotesText(image, notesOverride), enumerable: true });
+    }
+}
 get workflowNodes() { return this.image.workflowNodes ?? []; }
 get id() {
 const image = this.image;
@@ -115,6 +124,11 @@ const image = this.image;
 
 const value = buildCompactSearchText(image);
 Object.defineProperty(this, 'searchText', { value, enumerable: true });
+return value;
+}
+get notesText() {
+const value = getLibraryNotesText(this.image);
+Object.defineProperty(this, 'notesText', { value, enumerable: true });
 return value;
 }
 get relativePath() {
@@ -308,6 +322,6 @@ return value;
 }
 }
 
-export function toLazyLibraryQueryImage(image: IndexedImage): LibraryQueryImage {
-return new LazyLibraryQueryImage(image);
+export function toLazyLibraryQueryImage(image: IndexedImage, notesOverride?: string): LibraryQueryImage {
+return new LazyLibraryQueryImage(image, notesOverride);
 }

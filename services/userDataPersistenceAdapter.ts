@@ -18,6 +18,7 @@ import {
   getAnnotation as getLegacyAnnotation,
   getShadowMetadata as getLegacyShadow,
   loadAllAnnotations as loadAllLegacyAnnotations,
+  loadLegacyShadowNotes,
 } from './imageAnnotationsStorage';
 import {
   commitLegacyUserDataPatch,
@@ -32,9 +33,11 @@ const imagesByAssetId = new Map<string, Set<string>>();
 const recordsByAssetDomain = new Map<string, StableUserDataRecord>();
 const localPendingByImageDomain = new Map<string, LegacyUserDataSnapshot>();
 const listeners = new Set<(records: StableUserDataRecord[]) => void>();
+const localShadowNoteListeners = new Set<(imageId: string, notes: string | undefined) => void>();
 let statusPromise: Promise<StableUserDataStatus> | null = null;
 let legacyFullScanPromise: Promise<void> | null = null;
 let mainUnsubscribe: (() => void) | null = null;
+let localShadowNoteChannel: BroadcastChannel | null = null;
 
 const cacheKey = (assetId: string, domain: StableUserDataDomain) => `${assetId}\0${domain}`;
 const localKey = (imageId: string, domain: StableUserDataDomain) => `${imageId}\0${domain}`;
@@ -153,6 +156,28 @@ export function subscribeStableUserDataChanges(
   listeners.add(listener);
   ensureMainSubscription();
   return () => listeners.delete(listener);
+}
+
+function publishLocalShadowNotes(imageId: string, notes: string | undefined): void {
+  for (const listener of localShadowNoteListeners) listener(imageId, notes);
+}
+
+function ensureLocalShadowNoteChannel(): BroadcastChannel | null {
+  if (localShadowNoteChannel || typeof window === 'undefined' || !window.BroadcastChannel) return localShadowNoteChannel;
+  localShadowNoteChannel = new window.BroadcastChannel('image-metahub-shadow-notes');
+  localShadowNoteChannel.onmessage = ({ data: imageId }) => {
+    if (typeof imageId !== 'string' || localShadowNoteListeners.size === 0) return;
+    void getPersistedShadowMetadata(imageId)
+      .then(shadow => publishLocalShadowNotes(imageId, shadow?.notes))
+      .catch(error => console.error('Failed to refresh local notes:', error));
+  };
+  return localShadowNoteChannel;
+}
+
+export function subscribeLocalShadowNoteChanges(listener: (imageId: string, notes: string | undefined) => void): () => void {
+  localShadowNoteListeners.add(listener);
+  ensureLocalShadowNoteChannel();
+  return () => localShadowNoteListeners.delete(listener);
 }
 
 function unwrap<T>(result: { success: boolean; value?: T; error?: string; code?: string; details?: { current?: StableUserDataRecord } | null }): T {
@@ -373,6 +398,24 @@ export async function hydrateUserDataForImages(images: IndexedImage[]): Promise<
   return { annotations, shadows };
 }
 
+export async function loadSearchNotesForImages(images: IndexedImage[]): Promise<Map<string, Pick<ShadowMetadata, 'notes' | 'assetId'>>> {
+  registerStableUserDataImages(images);
+  const status = await getUserDataPersistenceStatus();
+  if (status.authority !== 'sqlite') return loadLegacyShadowNotes();
+
+  const values = await syncImageDomains(images.map(image => image.id), ['shadow']);
+  const notes = new Map<string, Pick<ShadowMetadata, 'notes' | 'assetId'>>();
+  for (const image of images) {
+    const record = recordForImage(image.id, 'shadow') ?? values.get(localKey(image.id, 'shadow'));
+    if (!record) continue;
+    notes.set(image.id, {
+      notes: typeof record.payload?.notes === 'string' ? record.payload.notes : undefined,
+      assetId: 'assetId' in record ? record.assetId : undefined,
+    });
+  }
+  return notes;
+}
+
 async function persistUnmappedPatch(
   domain: StableUserDataDomain,
   imageId: string,
@@ -441,6 +484,11 @@ export async function patchShadowMetadata(image: IndexedImage | string, patch: U
     ...patch,
     set: { ...patch.set, updatedAt: patch.set?.updatedAt ?? Date.now() },
   });
+  if (!('version' in result)) {
+    const notes = typeof result.payload?.notes === 'string' ? result.payload.notes : undefined;
+    publishLocalShadowNotes(imageId, notes);
+    ensureLocalShadowNoteChannel()?.postMessage(imageId);
+  }
   if (result.tombstone || !result.payload) return null;
   return shadowFromPayload(imageId, result.payload, 'version' in result ? result : undefined);
 }
@@ -584,6 +632,9 @@ export function __resetUserDataPersistenceAdapterForTests(): void {
   mainUnsubscribe?.();
   mainUnsubscribe = null;
   listeners.clear();
+  localShadowNoteListeners.clear();
+  localShadowNoteChannel?.close();
+  localShadowNoteChannel = null;
 }
 
 export { UserDataPersistenceError };

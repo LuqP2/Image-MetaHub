@@ -173,7 +173,7 @@ export const applyShadowMetadataUpdates = (
   return nextMetadata as unknown as ShadowMetadata;
 };
 
-const getMetadataNotes = (metadata?: BaseMetadata | null): string | undefined => {
+export const getMetadataNotes = (metadata?: BaseMetadata | null): string | undefined => {
   if (!metadata) {
     return undefined;
   }

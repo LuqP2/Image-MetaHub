@@ -5,6 +5,7 @@ export type LibraryQueryImage = {
   name: string;
   catalogText: string;
   searchText: string;
+  notesText?: string;
   relativePath: string;
   directoryId: string;
   directoryName: string;
