@@ -1090,6 +1090,9 @@ export function useImageLoader() {
 
                 await flushHydratedImages();
 
+                const state = useImageStore.getState();
+                void state.hydrateSearchNotesForImages(state.images.filter(image => image.directoryId === directory.id));
+
                 if (totalFilteredOut > 0) {
                     console.warn(`Filtered out ${totalFilteredOut} cached images that can't be loaded in current environment`);
                 }

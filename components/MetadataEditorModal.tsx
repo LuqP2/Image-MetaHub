@@ -305,6 +305,11 @@ const buildShadowMetadataReplacement = (
   for (const key of EDITABLE_METADATA_KEYS) {
     const currentValue = normalizedDraft[key];
     const initialValue = initialDraft[key];
+    // An empty notes override keeps an embedded note hidden.
+    if (key === 'notes' && currentValue === undefined && typeof initialMetadata?.notes === 'string') {
+      replacement.notes = '';
+      continue;
+    }
     const hadInitialValue =
       Array.isArray(initialValue)
         ? initialValue.length > 0

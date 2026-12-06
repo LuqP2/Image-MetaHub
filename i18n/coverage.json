@@ -104,6 +104,7 @@
       "components/Model3DViewer.tsx",
       "components/AudioPlayer.tsx",
       "components/ImageModal.tsx",
+      "components/ImageNotes.tsx",
       "components/ImageAdjustmentPanel.tsx",
       "components/FindSimilarModal.tsx",
       "components/ProvenanceSection.tsx",

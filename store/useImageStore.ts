@@ -1,4 +1,4 @@
-import { toLazyLibraryQueryImage } from '../services/libraryQuery/dataset';
+import { getLibraryNotesText, toLazyLibraryQueryImage } from '../services/libraryQuery/dataset';
 import { createLibraryComparator } from '../services/libraryQuery/execute';
 import { captureWorkerCriteria } from '../services/libraryQuery/storeAdapter';
 import { compileWorkerPredicate } from '../services/libraryQuery/predicates';
@@ -32,11 +32,13 @@ import {
   getAllAuthoritativeTags,
   hydrateUserDataForImages,
   loadAnnotationsForImages,
+  loadSearchNotesForImages,
   mutateAnnotationTagGlobally,
   patchAnnotation,
   registerStableUserDataImages,
   saveAnnotations,
   subscribeStableUserDataChanges,
+  subscribeLocalShadowNoteChanges,
   UserDataBatchPersistenceError,
 } from '../services/userDataPersistenceAdapter';
 import {
@@ -682,6 +684,7 @@ interface ImageState {
 
   // Annotations State
   annotations: Map<string, ImageAnnotations>;
+  searchNotes: Map<string, { notes: string | undefined }>;
   availableTags: TagInfo[];
   availableAutoTags: TagInfo[]; // Top auto-tags by frequency
   recentTags: string[];
@@ -854,6 +857,7 @@ interface ImageState {
   // Annotations Actions
   loadAnnotations: () => Promise<void>;
   hydrateAnnotationsForImages: (images: IndexedImage[]) => Promise<void>;
+  hydrateSearchNotesForImages: (images: IndexedImage[]) => Promise<void>;
   toggleFavorite: (imageId: string) => Promise<void>;
   bulkToggleFavorite: (imageIds: string[], isFavorite: boolean) => Promise<void>;
   addTagToImage: (imageId: string, tag: string) => Promise<void>;
@@ -1143,8 +1147,20 @@ export const useImageStore = create<ImageState>((set, get) => {
     };
 
     const buildSearchWorkerDataset = (state: ImageState): SearchWorkerImage[] => {
-        return state.images.map(toSearchWorkerImage);
+        return state.images.map(image => {
+            const record = toSearchWorkerImage(image);
+            const notes = getSearchNotesOverride(state, image);
+            if (notes !== undefined) record.notesText = getLibraryNotesText(image, notes);
+            return record;
+        });
     };
+
+    const noteAssetKey = (assetId: string) => `asset:${assetId}`;
+    const noteImageKey = (imageId: string) => `image:${imageId}`;
+    const getSearchNotesOverride = (state: ImageState, image: IndexedImage) => (
+        (image.assetId ? state.searchNotes.get(noteAssetKey(image.assetId)) : undefined)
+        ?? state.searchNotes.get(noteImageKey(image.id))
+    )?.notes;
 
     const buildSearchWorkerCriteria = (state: ImageState): SearchWorkerCriteria =>
         captureWorkerCriteria(state, useSettingsStore.getState());
@@ -1882,7 +1898,8 @@ export const useImageStore = create<ImageState>((set, get) => {
             sortOrder: captured.sortOrder === 'relevance' ? 'date-desc' : captured.sortOrder,
             searchQuery: semanticScores ? '' : captured.searchQuery,
         });
-        return image => (!semanticScores || semanticScores.has(image.id)) && accepts(toLazyLibraryQueryImage(image));
+        return image => (!semanticScores || semanticScores.has(image.id))
+            && accepts(toLazyLibraryQueryImage(image, getSearchNotesOverride(state, image)));
     };
 
     // --- Sort comparator factory ---
@@ -2356,7 +2373,14 @@ export const useImageStore = create<ImageState>((set, get) => {
 
     const ensureStableUserDataSubscription = () => {
         if (stableUserDataUnsubscribe) return;
-        stableUserDataUnsubscribe = subscribeStableUserDataChanges((records) => {
+        const unsubscribeLocalNotes = subscribeLocalShadowNoteChanges((imageId, notes) => {
+            applySearchNoteUpdates([[noteImageKey(imageId), notes]]);
+        });
+        const unsubscribeStableData = subscribeStableUserDataChanges((records) => {
+            applySearchNoteUpdates(records.filter(record => record.domain === 'shadow').map(record => [
+                noteAssetKey(record.assetId),
+                typeof record.payload?.notes === 'string' ? record.payload.notes : undefined,
+            ]));
             const state = get();
             const confirmed: ImageAnnotations[] = [];
             const removedImageIds = new Set<string>();
@@ -2387,7 +2411,41 @@ export const useImageStore = create<ImageState>((set, get) => {
                 return { ...newState, ...filterAndSort(newState) };
             });
         });
+        stableUserDataUnsubscribe = () => {
+            unsubscribeLocalNotes();
+            unsubscribeStableData();
+        };
     };
+
+    const applySearchNoteUpdates = (
+        updates: Iterable<readonly [string, string | undefined]>,
+        beforeLoad?: ImageState['searchNotes'],
+    ) => set(state => {
+        let searchNotes = state.searchNotes;
+        for (const [key, notes] of updates) {
+            const current = searchNotes.get(key);
+            // A committed edit received while loading takes precedence over the snapshot.
+            if (beforeLoad && state.searchNotes.get(key) !== beforeLoad.get(key)) continue;
+            if (current?.notes === notes && (current || beforeLoad)) continue;
+            if (searchNotes === state.searchNotes) searchNotes = new Map(searchNotes);
+            searchNotes.set(key, { notes });
+        }
+        if (searchNotes === state.searchNotes) return state;
+        invalidateSearchWorkerDataset();
+        const nextState = { ...state, searchNotes };
+        return (state.searchQuery || state.isLibraryQueryPending) && !state.semanticResult
+            ? { searchNotes, ...filterAndSort(nextState) }
+            : { searchNotes };
+    });
+
+    const applyHydratedSearchNotes = (
+        images: IndexedImage[],
+        shadows: Map<string, { notes?: string; assetId?: string }>,
+        beforeLoad: ImageState['searchNotes'],
+    ) => applySearchNoteUpdates(images.map(image => {
+        const shadow = shadows.get(image.id);
+        return [shadow?.assetId ? noteAssetKey(shadow.assetId) : noteImageKey(image.id), shadow?.notes] as const;
+    }), beforeLoad);
 
     const editAutoTags = (edit: (image: IndexedImage) => string[] | undefined) => {
         const changedByDirectory = new Map<string, IndexedImage[]>();
@@ -2504,6 +2562,7 @@ export const useImageStore = create<ImageState>((set, get) => {
 
         // Annotations initial values
         annotations: new Map(),
+        searchNotes: new Map(),
         availableTags: [],
         availableAutoTags: [],
         recentTags: loadRecentTags(),
@@ -4134,6 +4193,7 @@ export const useImageStore = create<ImageState>((set, get) => {
             const images = get().images;
             registerStableUserDataImages(images);
             ensureStableUserDataSubscription();
+            const notesReady = get().hydrateSearchNotesForImages(images);
             let annotationsMap: Map<string, ImageAnnotations>;
             let tags: TagInfo[];
             try {
@@ -4169,6 +4229,19 @@ export const useImageStore = create<ImageState>((set, get) => {
             if (queuedMetadataImports.length > 0) {
                 await get().importMetadataTags(queuedMetadataImports);
             }
+            await notesReady;
+        },
+
+        hydrateSearchNotesForImages: async (images) => {
+            if (images.length === 0) return;
+            ensureStableUserDataSubscription();
+            const beforeLoad = get().searchNotes;
+            try {
+                const notes = await loadSearchNotesForImages(images);
+                applyHydratedSearchNotes(images, notes, beforeLoad);
+            } catch (error) {
+                console.error('Failed to load notes for Library search:', error);
+            }
         },
 
         hydrateAnnotationsForImages: async (images) => {
@@ -4179,8 +4252,10 @@ export const useImageStore = create<ImageState>((set, get) => {
             ]));
             registerStableUserDataImages(images);
             ensureStableUserDataSubscription();
+            const beforeLoad = get().searchNotes;
             try {
                 const hydrated = await hydrateUserDataForImages(images);
+                applyHydratedSearchNotes(images, hydrated.shadows, beforeLoad);
                 set(state => {
                     const annotations = new Map(state.annotations);
                     const currentHydratedIds = new Set(state.images
@@ -4891,6 +4966,8 @@ export const useImageStore = create<ImageState>((set, get) => {
             invalidateSearchWorkerDataset();
             latestSearchCriteriaKey = '';
             terminateSearchWorker();
+            stableUserDataUnsubscribe?.();
+            stableUserDataUnsubscribe = null;
             const { lineageWorker } = get();
             lineageWorker?.terminate();
             set({
@@ -4948,6 +5025,7 @@ export const useImageStore = create<ImageState>((set, get) => {
             isComparisonModalOpen: false,
             isComparisonDetached: false,
             annotations: new Map(),
+            searchNotes: new Map(),
             availableTags: [],
             availableAutoTags: [],
             recentTags: loadRecentTags(),

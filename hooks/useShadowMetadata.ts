@@ -27,6 +27,7 @@ export function useShadowMetadata(image?: IndexedImage | string) {
       return;
     }
     if (typeof currentImage !== 'string') registerStableUserDataImages([currentImage]);
+    setMetadata(null);
     setIsLoading(true);
     setError(null);
     void getPersistedShadowMetadata(currentImage).then((value) => {
@@ -53,6 +54,7 @@ export function useShadowMetadata(image?: IndexedImage | string) {
 
   const saveMetadata = useCallback(async (updates: Partial<ShadowMetadata>) => {
     if (!imageId) return undefined;
+    const generation = requestGeneration.current;
     const set: Record<string, unknown> = {};
     const remove: string[] = [];
     for (const [key, value] of Object.entries(updates)) {
@@ -62,11 +64,16 @@ export function useShadowMetadata(image?: IndexedImage | string) {
     }
     try {
       const saved = await patchShadowMetadata(currentImage, { set, remove } satisfies UserDataSemanticPatch);
-      setMetadata(saved);
+      if (requestGeneration.current === generation) {
+        setMetadata(saved);
+        setError(null);
+      }
       return saved ?? undefined;
     } catch (cause) {
       console.error('Failed to save shadow metadata:', cause);
-      setError(cause instanceof Error ? cause : new Error('Unknown error'));
+      if (requestGeneration.current === generation) {
+        setError(cause instanceof Error ? cause : new Error('Unknown error'));
+      }
       throw cause;
     }
   }, [currentImage, imageId, identityKey]);

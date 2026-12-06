@@ -52,6 +52,18 @@ describe('folder path normalization', () => {
 });
 
 describe('shared library query execution', () => {
+  it('matches embedded notes in both worker and synchronous queries without cutting existing search text', () => {
+    const source = {
+      id: 'notes', name: 'notes.png', directoryId: 'root',
+      prompt: 'reference ' + 'x'.repeat(9000),
+      metadata: { normalizedMetadata: { notes: 'Soft linen\nGrain' } },
+    } as IndexedImage;
+    const query = criteria({ searchQuery: 'reference LINEN grain' });
+    expect(executeWorkerQuery([toLibraryQueryImage(source)], query).filteredIds).toEqual([source.id]);
+    expect(compileWorkerPredicate(query)(toLazyLibraryQueryImage(source))).toBe(true);
+    expect(compileWorkerPredicate(query)(toLazyLibraryQueryImage(source, ''))).toBe(false);
+  });
+
   it('keeps independent criteria and never changes the dataset', () => {
     const before = JSON.stringify(images);
     expect(ids({ selectedModels: ['Flux'] })).toEqual(['a', 'c']);
