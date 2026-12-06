@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Canvas Custom 3D Thumbnails**: Adjust the camera angle of individual 3D assets and save the current view as their Canvas thumbnail. Each asset card preserves its own camera configuration and can be reset to its default view.
 - **Library Rating Sort**: Added a Highest Rated First sorting option, with unrated assets displayed last and rating order preserved when creating Smart Frames.
 - **Metadata Engine Browser Support**: The browser build can now extract AI generation metadata from JPEG and WebP files as well as PNG files.
+- **Searchable image notes** can now be added, edited, and deleted directly in the Image Modal. Notes from the MetaHub Save Node can also be restored to their original text. Changes are saved locally without rewriting the image, and the Library search matches the current note.
 
 ### Improved
 
