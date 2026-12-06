@@ -1005,6 +1005,7 @@ const ImageModal: React.FC<ImageModalProps> = ({
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [copiedRawMetadata, setCopiedRawMetadata] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<'details' | 'workflow'>('details');
+  const [noteActionsHost, setNoteActionsHost] = useState<HTMLDivElement | null>(null);
   const [sidebarWidth, setSidebarWidth] = useState(DETAILS_SIDEBAR_DEFAULT_WIDTH);
   const [sidebarHeight, setSidebarHeight] = useState(DETAILS_SIDEBAR_DEFAULT_HEIGHT);
   const [sidebarResizeState, setSidebarResizeState] = useState<DetailsSidebarResizeState>(null);
@@ -4301,7 +4302,7 @@ const ImageModal: React.FC<ImageModalProps> = ({
           <div className="bg-gray-900/50 p-3 rounded-lg border border-gray-700/50 space-y-2">
             {/* Favorite, Rating, and Tags */}
             <div className="space-y-3">
-              <div className="flex w-fit max-w-full flex-wrap items-center gap-2 rounded-lg border border-gray-700/60 bg-gray-950/30 px-2 py-1.5">
+              <div className="flex w-fit max-w-full flex-wrap items-center gap-x-1 gap-y-2 rounded-lg border border-gray-700/60 bg-gray-950/30 px-1.5 py-1.5">
                 <motion.button
                   onClick={handleToggleFavorite}
                   whileTap={{ scale: 0.9 }}
@@ -4328,6 +4329,7 @@ const ImageModal: React.FC<ImageModalProps> = ({
                 >
                   <Ban className="h-4 w-4" />
                 </button>
+                <div ref={setNoteActionsHost} className="contents" />
               </div>
 
               {/* Tags Pills */}
@@ -4491,6 +4493,7 @@ const ImageModal: React.FC<ImageModalProps> = ({
             notesOverride={shadowMetadata?.notes}
             isLoading={isShadowLoading}
             showOriginal={showOriginal && hasShadowEdits}
+            actionsHost={noteActionsHost}
             onSave={(notes) => saveShadowMetadata({ notes })}
             onCopy={(notes) => void copyToClipboard(notes, t('comparison.notes'))}
           />

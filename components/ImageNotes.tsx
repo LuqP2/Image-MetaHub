@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { Check, Copy, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Check, Copy, FilePlus2, Pencil, RotateCcw, Trash2, X } from 'lucide-react';
 import { useTranslation } from '../i18n/useTranslation';
 
 interface ImageNotesProps {
@@ -7,13 +8,15 @@ interface ImageNotesProps {
   notesOverride?: string;
   isLoading: boolean;
   showOriginal: boolean;
+  actionsHost: HTMLDivElement | null;
   onSave: (notes: string | undefined) => Promise<unknown>;
   onCopy: (notes: string) => void;
 }
 
 const buttonClass = 'rounded p-1 text-gray-400 hover:bg-gray-800 hover:text-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50';
+const toolbarButtonClass = `${buttonClass} inline-flex h-7 w-6 shrink-0 items-center justify-center`;
 
-export default function ImageNotes({ originalNotes, notesOverride, isLoading, showOriginal, onSave, onCopy }: ImageNotesProps) {
+export default function ImageNotes({ originalNotes, notesOverride, isLoading, showOriginal, actionsHost, onSave, onCopy }: ImageNotesProps) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -23,12 +26,19 @@ export default function ImageNotes({ originalNotes, notesOverride, isLoading, sh
   const canRestore = Boolean(originalNotes) && notesOverride !== undefined && notesOverride !== originalNotes;
   const disabled = isSaving || isLoading;
   const heading = t('comparison.notes');
-  const editLabel = t(notes ? 'imageViewer.notes.edit' : 'imageViewer.notes.add');
+  const addLabel = t('imageViewer.notes.add');
+  const editLabel = t('imageViewer.notes.edit');
   const deleteLabel = t('imageViewer.notes.delete');
   const restoreLabel = t('imageViewer.notes.restore');
   const copyLabel = t('comparison.copy', { label: heading });
   const saveLabel = t('imageViewer.editor.save');
   const cancelLabel = t('batchExport.cancel');
+  const error = hasError && <p role="alert" className="mt-2 text-xs text-red-400">{t('metadataEditor.saveFailed')}</p>;
+
+  const startEditing = () => {
+    setDraft(notes ?? '');
+    setHasError(false);
+  };
 
   const closeEditor = () => {
     setDraft(null);
@@ -59,6 +69,27 @@ export default function ImageNotes({ originalNotes, notesOverride, isLoading, sh
     void save(value === (originalNotes ?? '') ? undefined : value);
   };
 
+  if (!notes && !isEditing) {
+    return (
+      <>
+        {!showOriginal && actionsHost && createPortal(
+          <div className="flex shrink-0 items-center gap-0.5">
+            <button type="button" title={addLabel} aria-label={addLabel} disabled={disabled} className={toolbarButtonClass} onClick={startEditing}>
+              <FilePlus2 size={16} />
+            </button>
+            {canRestore && (
+              <button type="button" title={restoreLabel} aria-label={restoreLabel} disabled={disabled} className={toolbarButtonClass} onClick={() => void save(undefined)}>
+                <RotateCcw size={16} />
+              </button>
+            )}
+          </div>,
+          actionsHost,
+        )}
+        {error}
+      </>
+    );
+  }
+
   return (
     <form
       onSubmit={submit}
@@ -85,11 +116,8 @@ export default function ImageNotes({ originalNotes, notesOverride, isLoading, sh
             <>
               {!showOriginal && (
                 <>
-                  <button type="button" title={editLabel} aria-label={editLabel} disabled={disabled} className={buttonClass} onClick={() => {
-                    setDraft(notes ?? '');
-                    setHasError(false);
-                  }}>
-                    {notes ? <Pencil size={14} /> : <Plus size={14} />}
+                  <button type="button" title={editLabel} aria-label={editLabel} disabled={disabled} className={buttonClass} onClick={startEditing}>
+                    <Pencil size={14} />
                   </button>
                   {notes && (
                     <button type="button" title={deleteLabel} aria-label={deleteLabel} disabled={disabled} className={`${buttonClass} hover:text-red-400`} onClick={() => void save(originalNotes ? '' : undefined)}>
@@ -125,7 +153,7 @@ export default function ImageNotes({ originalNotes, notesOverride, isLoading, sh
       ) : notes && (
         <pre className="mt-1 whitespace-pre-wrap break-words font-mono text-sm text-gray-200">{notes}</pre>
       )}
-      {hasError && <p role="alert" className="mt-2 text-xs text-red-400">{t('metadataEditor.saveFailed')}</p>}
+      {error}
     </form>
   );
 }
