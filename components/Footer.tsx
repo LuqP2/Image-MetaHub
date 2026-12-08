@@ -56,7 +56,7 @@ interface FooterProps {
 const Token: React.FC<{ children: React.ReactNode; title?: string }> = ({ children, title }) => (
   <span
     title={title}
-    className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-gray-800/60 text-gray-300 border border-gray-700/50"
+    className="inline-flex shrink-0 items-center whitespace-nowrap px-2 py-0.5 rounded text-xs font-medium bg-gray-800/60 text-gray-300 border border-gray-700/50"
   >
     {children}
   </span>
@@ -187,7 +187,7 @@ const Footer: React.FC<FooterProps> = ({
   if (windowsOnly && windowItems.length === 0) return null;
 
   return (
-    <footer className={`${sticky ? 'sticky bottom-0' : 'relative'} z-[55] bg-gray-900/90 backdrop-blur-md border-t border-gray-800/60 transition-all duration-300 shadow-footer-up`}>
+    <footer className={`${sticky ? 'sticky bottom-0' : 'relative'} z-[55] shrink-0 bg-gray-900/90 backdrop-blur-md border-t border-gray-800/60 transition-all duration-300 shadow-footer-up`}>
       {windowItems.length > 0 && (
         <div className="relative border-b border-gray-800/60 px-4 py-2">
           {hoveredWindowItem?.isMinimized && previewLeft !== null && (
@@ -273,8 +273,8 @@ const Footer: React.FC<FooterProps> = ({
           </div>
         </div>
       )}
-      {!windowsOnly && <div className={`px-6 flex items-center gap-4 ${hasAnyJob ? 'h-14 md:h-16' : 'h-12 md:h-14'}`}>
-      <div className="min-w-0 flex-1 flex items-center gap-3 text-xs">
+      {!windowsOnly && <div className={`flex flex-wrap items-center justify-end gap-x-4 gap-y-2 px-6 py-2 ${hasAnyJob ? 'min-h-14 md:min-h-16' : 'min-h-12 md:min-h-14'}`}>
+      <div className="mr-auto flex max-w-full flex-wrap items-center gap-x-3 gap-y-2 text-xs">
         {customText ? (
            <Token>
              <span className="font-semibold text-gray-200">{customText}</span>
@@ -365,41 +365,43 @@ const Footer: React.FC<FooterProps> = ({
           </div>
         )}
       </div>
-      <nav className="flex items-center gap-4 text-xs">
+      <nav className="flex max-w-full flex-wrap items-center gap-x-4 gap-y-2 text-xs">
         {showSortControls && (
-          <div className="flex items-center gap-2">
-            <label htmlFor="footer-sort" className="text-gray-500 hidden md:inline font-medium">{t('libraryGallery.sortLabel')}</label>
-            <select
-              id="footer-sort"
-              value={sortOrder}
-              onChange={(event) => onSortOrderChange?.(event.target.value as ImageGroupingSortOrder)}
-              className="bg-gray-800/80 border border-gray-700/60 rounded-lg px-2.5 py-1.5 text-gray-200 hover:bg-gray-700 hover:border-gray-600 focus:outline-none focus:ring-2 focus:ring-blue-500/40 transition-all cursor-pointer"
-            >
-              <option value="date-desc">{t('libraryGallery.newestFirst')}</option>
-              <option value="date-asc">{t('libraryGallery.oldestFirst')}</option>
-              <option value="asc">A-Z</option>
-              <option value="desc">Z-A</option>
-              <option value="rating-desc">{t('libraryGallery.highestRatedFirst')}</option>
-              <option value="random">{t('libraryGallery.random')}</option>
-              {/* Not user-selectable; shown only so the control reflects an
-                  active visual search instead of rendering blank. */}
-              {sortOrder === 'relevance' && <option value="relevance">{t('libraryGallery.relevance')}</option>}
-            </select>
-            {sortOrder === 'random' && onReshuffle && (
-              <Tooltip label={t('libraryGallery.reshuffleRandomOrder')}>
-                <button
-                  onClick={onReshuffle}
-                  className="p-1.5 text-gray-400 hover:text-white bg-gray-800/80 hover:bg-gray-700 rounded-lg border border-gray-700/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                  title={t('libraryGallery.reshuffleRandomOrder')}
-                  aria-label={t('libraryGallery.reshuffleRandomOrder')}
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                </button>
-              </Tooltip>
-            )}
+          <>
+            <div className="flex shrink-0 items-center gap-2">
+              <label htmlFor="footer-sort" className="whitespace-nowrap font-medium text-gray-500">{t('libraryGallery.sortLabel')}</label>
+              <select
+                id="footer-sort"
+                value={sortOrder}
+                onChange={(event) => onSortOrderChange?.(event.target.value as ImageGroupingSortOrder)}
+                className="bg-gray-800/80 border border-gray-700/60 rounded-lg px-2.5 py-1.5 text-gray-200 hover:bg-gray-700 hover:border-gray-600 focus:outline-none focus:ring-2 focus:ring-blue-500/40 transition-all cursor-pointer"
+              >
+                <option value="date-desc">{t('libraryGallery.newestFirst')}</option>
+                <option value="date-asc">{t('libraryGallery.oldestFirst')}</option>
+                <option value="asc">A-Z</option>
+                <option value="desc">Z-A</option>
+                <option value="rating-desc">{t('libraryGallery.highestRatedFirst')}</option>
+                <option value="random">{t('libraryGallery.random')}</option>
+                {/* Not user-selectable; shown only so the control reflects an
+                    active visual search instead of rendering blank. */}
+                {sortOrder === 'relevance' && <option value="relevance">{t('libraryGallery.relevance')}</option>}
+              </select>
+              {sortOrder === 'random' && onReshuffle && (
+                <Tooltip label={t('libraryGallery.reshuffleRandomOrder')}>
+                  <button
+                    onClick={onReshuffle}
+                    className="p-1.5 text-gray-400 hover:text-white bg-gray-800/80 hover:bg-gray-700 rounded-lg border border-gray-700/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                    title={t('libraryGallery.reshuffleRandomOrder')}
+                    aria-label={t('libraryGallery.reshuffleRandomOrder')}
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  </button>
+                </Tooltip>
+              )}
+            </div>
             {sortOrder !== 'random' && sortOrder !== 'rating-desc' && (
-              <>
-                <label htmlFor="footer-group" className="text-gray-500 hidden md:inline font-medium">{t('libraryGallery.groupLabel')}</label>
+              <div className="flex shrink-0 items-center gap-2">
+                <label htmlFor="footer-group" className="whitespace-nowrap font-medium text-gray-500">{t('libraryGallery.groupLabel')}</label>
                 <select
                   id="footer-group"
                   value={groupBy}
@@ -413,14 +415,13 @@ const Footer: React.FC<FooterProps> = ({
                   <option value="model">{t('libraryGallery.model')}</option>
                   <option value="cluster">{t('libraryGallery.cluster')}</option>
                 </select>
-              </>
+              </div>
             )}
-            <div className="w-px h-4 bg-gray-700/50"></div>
-          </div>
+          </>
         )}
         {!hidePageSize && (
-          <div className="flex items-center gap-2">
-            <label htmlFor="items-per-page" className="text-gray-500 hidden md:inline font-medium">{t('libraryGallery.pageSizeLabel')}</label>
+          <div className="flex shrink-0 items-center gap-2">
+            <label htmlFor="items-per-page" className="whitespace-nowrap font-medium text-gray-500">{t('libraryGallery.pageSizeLabel')}</label>
             <select id="items-per-page" value={itemsPerPage} onChange={handleItemsPerPageChange} className="bg-gray-800/80 border border-gray-700/60 rounded-lg px-2.5 py-1.5 text-gray-200 hover:bg-gray-700 hover:border-gray-600 focus:outline-none focus:ring-2 focus:ring-blue-500/40 transition-all cursor-pointer">
               <option value={10}>10</option>
               <option value={20}>20</option>
@@ -432,9 +433,7 @@ const Footer: React.FC<FooterProps> = ({
           </div>
         )}
         {showPageControls && (
-          <>
-            <div className="w-px h-4 bg-gray-700/50"></div>
-            <div className="flex items-center gap-1 bg-gray-800/40 p-1 rounded-lg border border-gray-700/30">
+            <div className="flex shrink-0 items-center gap-1 whitespace-nowrap bg-gray-800/40 p-1 rounded-lg border border-gray-700/30">
               <Tooltip label={t('libraryGallery.firstPage')}>
                 <button onClick={() => onPageChange(1)} disabled={currentPage === 1} className="p-1.5 hover:bg-gray-700 rounded-md disabled:opacity-30 disabled:cursor-not-allowed transition-all hover:text-white text-gray-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" title={t('libraryGallery.firstPage')} aria-label={t('libraryGallery.firstPage')}>
                   <ChevronsLeft className="w-4 h-4" />
@@ -493,10 +492,9 @@ const Footer: React.FC<FooterProps> = ({
                 </button>
               </Tooltip>
             </div>
-          </>
         )}
       </nav>
-      <div className="flex items-center gap-3 border-l border-gray-700/50 pl-3">
+      <div className="flex shrink-0 items-center gap-3">
         <ImageSizeSlider />
         {viewMode === 'grid' && onLibraryGridLayoutChange && (
           <Tooltip label={t('libraryGallery.masonryLayout')}>
