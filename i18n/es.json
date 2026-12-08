@@ -742,6 +742,7 @@
   "comparison.edgesHint": "Compara contornos y siluetas",
   "comparison.detach": "Abrir en otra ventana",
   "comparison.returnToApp": "Volver a la aplicación",
+  "comparison.playAll": "Reproducir todos",
   "comparison.syncCameras": "Sincronizar cámaras 3D",
   "comparison.title": "Vista de comparación",
   "comparison.imageCount": "{count, plural, one {# imagen} other {# imágenes}}",

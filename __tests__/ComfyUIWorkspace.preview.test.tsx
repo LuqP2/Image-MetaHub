@@ -381,21 +381,35 @@ describe('ComfyUIWorkspace image viewer entry point', () => {
       render(<ComfyUIWorkspace image={image} navigationImages={[image, noPrompt]} isActive={false}
         onOpenQueue={vi.fn()} onOpenSettings={vi.fn()} onViewFullMetadata={onViewFullMetadata} />);
       const thumbnail = screen.getByRole('button', { name: /^Inspect portrait\.png/ });
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 50, 320, 340));
+      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(140);
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(180);
       fireEvent.click(screen.getByRole('button', { name: 'Large thumbnails' }));
       expect(thumbnail.querySelector('img')?.parentElement?.className).toContain('w-[72px]');
-      fireEvent.pointerEnter(thumbnail);
+      fireEvent.pointerEnter(thumbnail, { pointerType: 'mouse', clientX: 120, clientY: 90 });
       act(() => vi.advanceTimersByTime(249));
       expect(screen.queryByRole('group', { name: 'Preview' })).toBeNull();
+      fireEvent.pointerMove(thumbnail, { pointerType: 'mouse', clientX: 140, clientY: 100 });
       act(() => vi.advanceTimersByTime(1));
-      const card = screen.getByRole('group', { name: 'Preview' });
-      expect(within(card).getByRole('img', { name: 'portrait.png' }).className).toContain('object-contain');
-      expect(card.querySelector('p')?.className).toContain('line-clamp-4');
-      fireEvent.pointerLeave(thumbnail);
-      fireEvent.pointerEnter(card);
-      act(() => vi.advanceTimersByTime(300));
-      expect(screen.getByRole('group', { name: 'Preview' })).toBe(card);
+      const hover = screen.getByRole('group', { name: 'Preview' });
+      expect(within(hover).getByRole('img', { name: 'portrait.png' }).classList.contains('image-alpha-grid')).toBe(false);
+      expect(hover.classList.contains('pointer-events-none')).toBe(true);
+      expect(hover.querySelector('p')?.className).toContain('line-clamp-4');
+      expect(hover.style.left).toBe('52px');
+      expect(hover.style.top).toBe('62px');
+      fireEvent.pointerMove(thumbnail, { pointerType: 'mouse', clientX: 400, clientY: 370 });
+      expect(hover.style.left).toBe('148px');
+      expect(hover.style.top).toBe('128px');
 
-      fireEvent.click(within(card).getByRole('button', { name: 'Pin preview' }));
+      const list = thumbnail.closest('.scrollbar-thin')!;
+      vi.spyOn(list, 'scrollHeight', 'get').mockReturnValue(640);
+      vi.spyOn(list, 'clientHeight', 'get').mockReturnValue(320);
+      fireEvent.scroll(list, { target: { scrollTop: 10 } });
+      expect(screen.queryByRole('group', { name: 'Preview' })).toBeNull();
+
+      fireEvent.contextMenu(thumbnail, { clientX: 140, clientY: 100 });
+      fireEvent.click(screen.getByRole('button', { name: 'Pin preview' }));
+      const card = screen.getByRole('group', { name: 'Preview' });
       expect(card.querySelector('p')?.textContent).toBe(prompt.trim());
       await act(async () => { fireEvent.click(within(card).getByRole('button', { name: 'Copy Prompt' })); });
       expect(window.electronAPI.copyTextToClipboard).toHaveBeenCalledWith(prompt.trim());

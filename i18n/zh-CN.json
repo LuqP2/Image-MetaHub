@@ -742,6 +742,7 @@
   "comparison.edgesHint": "比较结构轮廓和剪影",
   "comparison.detach": "在独立窗口中打开",
   "comparison.returnToApp": "返回应用",
+  "comparison.playAll": "全部播放",
   "comparison.syncCameras": "同步 3D 相机",
   "comparison.title": "比较视图",
   "comparison.imageCount": "{count, plural, other {# 张图像}}",

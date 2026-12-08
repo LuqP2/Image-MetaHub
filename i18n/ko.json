@@ -742,6 +742,7 @@
   "comparison.edgesHint": "구조의 윤곽과 실루엣을 비교합니다",
   "comparison.detach": "별도 창에서 열기",
   "comparison.returnToApp": "앱으로 돌아가기",
+  "comparison.playAll": "모두 재생",
   "comparison.syncCameras": "3D 카메라 동기화",
   "comparison.title": "비교 보기",
   "comparison.imageCount": "{count, plural, other {이미지 #개}}",

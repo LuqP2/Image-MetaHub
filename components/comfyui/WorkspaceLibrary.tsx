@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AutoSizer from 'react-virtualized-auto-sizer';
 import { FixedSizeList, type ListChildComponentProps } from 'react-window';
-import { Bookmark, CheckSquare, Copy, Download, Folder, GitCompare, Heart, ImageIcon, Info, Package, RotateCcw, Square, Star, Tag, Trash2, Workflow, X } from 'lucide-react';
+import { Bookmark, CheckSquare, Copy, Download, Folder, GitCompare, Heart, ImageIcon, Info, Package, Pin, RotateCcw, Square, Star, Tag, Trash2, Workflow, X } from 'lucide-react';
 import type { BaseMetadata, Directory, ImageRating, IndexedImage } from '../../types';
 import { translatePresentationMessage } from '../../i18n/presentationMessages';
 import { useTranslation } from '../../i18n/useTranslation';
@@ -15,11 +15,11 @@ import { formatImageForComfyUI } from '../../utils/comfyUIFormatter';
 import { copyTextToClipboard } from '../../utils/imageUtils';
 import { buildCatalogSearchText, buildCompactSearchText } from '../../utils/imageSearchText';
 import TagManagerModal from '../TagManagerModal';
-import WorkspaceImagePreview from './WorkspaceImagePreview';
+import WorkspaceImagePreview, { type PreviewPointer } from './WorkspaceImagePreview';
 import WorkspaceSearch, { workspaceCardClass, workspaceFieldClass } from './WorkspaceSearch';
 
 const ASSET_CONTEXT_MENU_WIDTH = 224;
-const ASSET_CONTEXT_MENU_HEIGHT = 328;
+const ASSET_CONTEXT_MENU_HEIGHT = 360;
 const PREVIEW_OPEN_DELAY = 250;
 const PREVIEW_CLOSE_DELAY = 180;
 const INLINE_DELETE_DELAY_MS = 5000;
@@ -53,7 +53,7 @@ const WorkspaceThumbnailButton: React.FC<{
   isPendingDelete: boolean;
   directoryPath?: string;
   large: boolean;
-  onPreviewEnter: (anchor: HTMLButtonElement) => void;
+  onPreviewEnter: (anchor: HTMLButtonElement, pointer?: PreviewPointer) => void;
   onPreviewLeave: () => void;
   onClick: (event: React.MouseEvent<HTMLButtonElement>) => void;
   onDoubleClick: (event: React.MouseEvent<HTMLButtonElement>) => void;
@@ -87,7 +87,7 @@ const WorkspaceThumbnailButton: React.FC<{
         disabled={isPendingDelete}
         className={`flex h-full min-w-0 flex-1 items-center gap-2 rounded text-left focus-visible:outline focus-visible:outline-accent ${isPendingDelete ? 'pointer-events-none opacity-45' : ''}`}
         onPointerEnter={event => {
-          if (event.pointerType !== 'touch' && !isPendingDelete) onPreviewEnter(event.currentTarget);
+          if (event.pointerType !== 'touch' && !isPendingDelete) onPreviewEnter(event.currentTarget, event);
         }}
         onPointerLeave={onPreviewLeave}
         onFocus={event => {
@@ -144,7 +144,7 @@ type LibraryRowData = {
   images: IndexedImage[];
   activeId?: string;
   large: boolean;
-  onPreviewEnter: (image: IndexedImage, anchor: HTMLButtonElement) => void;
+  onPreviewEnter: (image: IndexedImage, anchor: HTMLButtonElement, pointer?: PreviewPointer) => void;
   onPreviewLeave: () => void;
   directories: Record<string, string>;
   selected: Set<string>;
@@ -156,7 +156,7 @@ type LibraryRowData = {
   onToggleFavorite: (id: string) => void;
   onDelete: (image: IndexedImage) => void;
   onUndoDelete: (id: string) => void;
-  onContextMenu: (event: React.MouseEvent, image: IndexedImage) => void;
+  onContextMenu: (event: React.MouseEvent<HTMLButtonElement>, image: IndexedImage) => void;
   onDragStart: (event: React.DragEvent<HTMLElement>, image: IndexedImage, directoryPath?: string) => void;
 };
 
@@ -166,7 +166,7 @@ function LibraryRow({ index, style, data }: ListChildComponentProps<LibraryRowDa
     <WorkspaceThumbnailButton
       image={image}
       large={data.large}
-      onPreviewEnter={anchor => data.onPreviewEnter(image, anchor)}
+      onPreviewEnter={(anchor, pointer) => data.onPreviewEnter(image, anchor, pointer)}
       onPreviewLeave={data.onPreviewLeave}
       isActive={image.id === data.activeId}
       isSelected={data.selected.has(image.id)}
@@ -196,6 +196,7 @@ function LibraryRow({ index, style, data }: ListChildComponentProps<LibraryRowDa
 
 type WorkspaceAssetContextMenu = {
   image: IndexedImage;
+  anchor: HTMLButtonElement;
   x: number;
   y: number;
   above: boolean;
@@ -228,10 +229,11 @@ export default function WorkspaceLibrary({
   const { t: tr } = useTranslation();
   const panelRef = useRef<HTMLDivElement>(null);
   const pinButtonRef = useRef<HTMLButtonElement>(null);
+  const previewPointer = useRef<PreviewPointer>({ clientX: 0, clientY: 0 });
   const suppressPreviewFocus = useRef(false);
   const openTimer = useRef<ReturnType<typeof setTimeout>>();
   const closeTimer = useRef<ReturnType<typeof setTimeout>>();
-  const [preview, setPreview] = useState<{ imageId: string; anchor: HTMLButtonElement; pinned: boolean } | null>(null);
+  const [preview, setPreview] = useState<{ imageId: string; anchor: HTMLButtonElement; pinned: boolean; followsPointer: boolean } | null>(null);
   const sizeKey = 'image-metahub-comfyui-workspace-thumbnail-size-' + side;
   const [large, setLarge] = useState(() => window.localStorage.getItem(sizeKey) === 'large');
 
@@ -245,18 +247,21 @@ export default function WorkspaceLibrary({
     setPreview(current => current?.pinned && !includePinned ? current : null);
   }, [cancelPreviewTimers]);
 
-  const startPreview = (target: IndexedImage, anchor: HTMLButtonElement) => {
+  const startPreview = (target: IndexedImage, anchor: HTMLButtonElement, pointer?: PreviewPointer) => {
     if (suppressPreviewFocus.current) return;
     cancelPreviewTimers();
-    if (preview?.pinned || preview?.anchor === anchor) return;
+    if (pointer) previewPointer.current = { clientX: pointer.clientX, clientY: pointer.clientY };
+    if (preview?.pinned || (preview?.anchor === anchor && preview.followsPointer === Boolean(pointer))) return;
     openTimer.current = setTimeout(() => {
-      if (anchor.isConnected) setPreview({ imageId: target.id, anchor, pinned: false });
+      if (anchor.isConnected) setPreview({ imageId: target.id, anchor, pinned: false, followsPointer: Boolean(pointer) });
     }, PREVIEW_OPEN_DELAY);
   };
 
   const leavePreview = () => {
     cancelPreviewTimers();
-    if (preview && !preview.pinned) {
+    if (preview?.followsPointer) {
+      closePreview();
+    } else if (preview && !preview.pinned) {
       closeTimer.current = setTimeout(() => closePreview(), PREVIEW_CLOSE_DELAY);
     }
   };
@@ -613,7 +618,7 @@ export default function WorkspaceLibrary({
     setIsRatingMenuOpen(false);
   }, [bulkSetImageRating, selectedWorkspaceIds]);
 
-  const showAssetContextMenu = useCallback((event: React.MouseEvent, contextImage: IndexedImage) => {
+  const showAssetContextMenu = useCallback((event: React.MouseEvent<HTMLButtonElement>, contextImage: IndexedImage) => {
     event.preventDefault();
     event.stopPropagation();
     closePreview(true);
@@ -626,7 +631,7 @@ export default function WorkspaceLibrary({
     const spaceBelow = window.innerHeight - cursorY;
     const above = cursorY >= ASSET_CONTEXT_MENU_HEIGHT + 8 ||
       (spaceBelow < ASSET_CONTEXT_MENU_HEIGHT + 8 && cursorY > spaceBelow);
-    setAssetContextMenu({ image: contextImage, x, y: cursorY, above });
+    setAssetContextMenu({ image: contextImage, anchor: event.currentTarget, x, y: cursorY, above });
   }, [closePreview]);
 
   const inspectAsset = useCallback((contextImage: IndexedImage) => {
@@ -703,7 +708,11 @@ export default function WorkspaceLibrary({
   }, [openCompareMode, selectedWorkspaceImages]);
 
   return (
-    <div ref={panelRef} className="relative flex h-full min-h-0 flex-col" onKeyDown={event => {
+    <div ref={panelRef} className="relative flex h-full min-h-0 flex-col" onPointerMoveCapture={event => {
+      if (!preview?.followsPointer && event.pointerType !== 'touch') {
+        previewPointer.current = { clientX: event.clientX, clientY: event.clientY };
+      }
+    }} onKeyDown={event => {
       if (event.key !== 'Escape' || !preview) return;
       event.preventDefault();
       event.stopPropagation();
@@ -885,7 +894,7 @@ export default function WorkspaceLibrary({
           )}</AutoSizer>
         </div>
       ))}
-          {visible && preview && previewImage && panelRef.current && (
+      {visible && preview && previewImage && panelRef.current && (
         <WorkspaceImagePreview
           key={previewImage.id}
           image={previewImage}
@@ -893,6 +902,7 @@ export default function WorkspaceLibrary({
           directoryPath={directoryPathByImageId[previewImage.id] ?? (image?.id === previewImage.id ? directoryPath : undefined)}
           panel={panelRef.current}
           anchor={preview.anchor}
+          pointer={preview.followsPointer ? previewPointer : undefined}
           pinned={preview.pinned}
           pinButtonRef={pinButtonRef}
           onEnter={cancelPreviewTimers}
@@ -918,6 +928,15 @@ export default function WorkspaceLibrary({
           >
             <Info className="h-3.5 w-3.5" />
             {tr('integrations.workspace.inspectAsset')}</button>
+          <button
+            className="flex w-full items-center gap-2 px-2.5 py-2 text-left hover:bg-gray-800"
+            onClick={() => {
+              setPreview({ imageId: assetContextMenu.image.id, anchor: assetContextMenu.anchor, pinned: true, followsPointer: false });
+              setAssetContextMenu(null);
+            }}
+          >
+            <Pin className="h-3.5 w-3.5" />
+            {tr('integrations.workspace.pinPreview')}</button>
           <button
             className="flex w-full items-center gap-2 px-2.5 py-2 text-left hover:bg-gray-800"
             onClick={() => {
