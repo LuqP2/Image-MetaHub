@@ -2,7 +2,7 @@ import { useTranslation } from '../i18n/useTranslation';
 import Model3DViewer from './Model3DViewer';
 import ExrViewer from './ExrViewer';
 import { isExrFileName, isModel3DFileName, isVideoFileName } from '../utils/mediaTypes.js';
-import React, { useState, FC } from 'react';
+import React, { useCallback, useState, FC } from 'react';
 import { TransformWrapper, TransformComponent } from 'react-zoom-pan-pinch';
 import { ZoomIn, ZoomOut, RotateCcw, AlertCircle, Sparkles, X } from 'lucide-react';
 import { ComparisonPaneProps, BaseMetadata } from '../types';
@@ -14,6 +14,7 @@ import { useComparisonZoom } from '../hooks/useComparisonZoom';
 const ComparisonPane: FC<ComparisonPaneProps> = ({
   image,
   onGenerate,
+  onVideoElementChange,
   externalCamera,
   onCameraChange,
   directoryPath,
@@ -30,6 +31,9 @@ const ComparisonPane: FC<ComparisonPaneProps> = ({
   const isModel3D = isModel3DFileName(image.name);
   const isExr = isExrFileName(image.name);
   const isVideo = isVideoFileName(image.name, image.fileType);
+  const registerVideoElement = useCallback((element: HTMLVideoElement | null) => {
+    onVideoElementChange?.(image.id, element);
+  }, [image.id, onVideoElementChange]);
   const [failedVideoUrl, setFailedVideoUrl] = useState<string | null>(null);
   const { imageUrl, loadError } = useComparisonImageSource(image, directoryPath, isExr || isModel3D);
   const { transformRef, applyExternalZoom, isApplyingExternalZoom } =
@@ -49,7 +53,7 @@ const ComparisonPane: FC<ComparisonPaneProps> = ({
             {loadError && <p className="text-sm text-gray-400">{loadError}</p>}
           </div>
         ) : imageUrl ? (
-          <video key={imageUrl} src={imageUrl} controls playsInline preload="metadata" aria-label={image.name}
+          <video key={imageUrl} ref={registerVideoElement} src={imageUrl} controls playsInline preload="metadata" aria-label={image.name}
             className="min-h-0 w-full flex-1 object-contain" onError={() => setFailedVideoUrl(imageUrl)}
             onKeyDown={event => { if (event.key === ' ') event.stopPropagation(); }} />
         ) : (
@@ -230,6 +234,7 @@ export default React.memo(ComparisonPane, (prev, next) => {
     prev.imageLabel === next.imageLabel &&
     prev.onRemove === next.onRemove &&
     prev.onGenerate === next.onGenerate &&
+    prev.onVideoElementChange === next.onVideoElementChange &&
     prev.externalCamera === next.externalCamera &&
     prev.onCameraChange === next.onCameraChange &&
     prev.externalZoom?.zoom === next.externalZoom?.zoom &&

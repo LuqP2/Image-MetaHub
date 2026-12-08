@@ -742,6 +742,7 @@
   "comparison.edgesHint": "構造の輪郭やシルエットを比較します",
   "comparison.detach": "別ウィンドウで開く",
   "comparison.returnToApp": "アプリに戻る",
+  "comparison.playAll": "すべて再生",
   "comparison.syncCameras": "3Dカメラを同期",
   "comparison.title": "比較ビュー",
   "comparison.imageCount": "{count, plural, other {画像 # 枚}}",

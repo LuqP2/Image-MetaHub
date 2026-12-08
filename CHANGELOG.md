@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Configurable ComfyUI Workspace Sidebars**: Added an optional, resizable right sidebar alongside the existing left sidebar. Each panel can independently display Library, Prompts, or Models, preserving its own active tab, filters, search, and scroll position. Browse reference images on one side while composing prompts or accessing model trigger words on the other.
-- **Video Comparison**: Compare videos side by side with independent playback and seeking controls, including mixed image and video selections. Video comparison is also available in detached comparison windows.
+- **Video Comparison**: Compare videos side by side with independent playback and seeking controls, including mixed image and video selections. Use Play All to start the compared videos together in the main or detached comparison window.
 - **Canvas Shapes & Web Shortcuts**: Added callout boxes and directional arrows with customizable appearance. Drag XML `.webloc` shortcuts for HTTP or HTTPS URLs from macOS Finder onto Canvas to create Link Cards.
 - **Canvas Custom 3D Thumbnails**: Adjust the camera angle of individual 3D assets and save the current view as their Canvas thumbnail. Each asset card preserves its own camera configuration and can be reset to its default view.
 - **Library Rating Sort**: Added a Highest Rated First sorting option, with unrated assets displayed last and rating order preserved when creating Smart Frames.
@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Improved
 
-- **ComfyUI Workspace Image Previews**: Hover over Library thumbnails to inspect larger image previews and positive prompts. Previews can be pinned for reading and copying longer prompts, and each Library panel includes an independent large thumbnail setting.
+- **ComfyUI Workspace Image Previews**: Hover over a Library thumbnail to see an image preview and its positive prompt beside the cursor while you scroll. Use the thumbnail menu to pin the preview and copy a longer prompt. Each Library panel has its own large thumbnail setting.
 - **ComfyUI Workspace Library Controls**: Improved image selection controls and added quick deletion directly from Library rows, with a five-second inline Undo option.
 - **Canvas Library Panel**: Favorite hearts and star ratings are now displayed directly on asset thumbnails, making it easier to identify preferred assets before adding them to a board.
 - **Canvas Text Editing**: Text boxes now automatically expand to accommodate their content as you type. Empty boxes show placeholder text that disappears when you start editing.
