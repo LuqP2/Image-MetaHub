@@ -176,13 +176,15 @@ const AdvancedFilters: React.FC<AdvancedFiltersProps> = ({
 
   return (
     <div className="border-t border-gray-800/80">
-      <div className="w-full flex items-center justify-between p-4">
+      <div className="flex w-full items-center">
         <button
+          type="button"
+          aria-expanded={isExpanded}
           onClick={() => setIsExpanded(!isExpanded)}
-          className="flex-1 flex items-center justify-between hover:bg-gray-800/50 transition-colors -m-4 p-4"
+          className="flex min-w-0 flex-1 items-center justify-between gap-2 p-4 text-left hover:bg-gray-800/50 transition-colors"
         >
-          <div className="flex items-center space-x-2">
-            <span className="text-gray-200 font-medium">{t('librarySearch.metadataFileFilters')}</span>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="min-w-0 break-words font-medium text-gray-200">{t('librarySearch.metadataFileFilters')}</span>
             {hasActiveFilters && (
               <span className="rounded border border-blue-700/50 bg-blue-900/40 px-2 py-0.5 text-xs text-blue-300">
                 {t('librarySearch.activeCount', { count: advancedFilterCount })}
@@ -190,16 +192,17 @@ const AdvancedFilters: React.FC<AdvancedFiltersProps> = ({
             )}
           </div>
           <ChevronDown
-            className={`w-4 h-4 transform transition-transform ${isExpanded ? 'rotate-180' : ''}`}
+            className={`h-4 w-4 shrink-0 transform transition-transform ${isExpanded ? 'rotate-180' : ''}`}
           />
         </button>
         {hasActiveFilters && (
           <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation();
               onClearAdvancedFilters();
             }}
-            className="ml-2 text-xs text-gray-400 hover:text-red-400 p-1"
+            className="mr-4 shrink-0 p-1 text-xs text-gray-400 hover:text-red-400"
             title={t('librarySearch.clearAdvancedFilters')}
           >
             <X size={16} />
