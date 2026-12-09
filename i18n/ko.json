@@ -1186,6 +1186,7 @@
   "imageViewer.navigation.next": "다음 이미지",
   "imageViewer.navigation.holdCompare": "길게 눌러 원본 이미지와 비교",
   "imageViewer.navigation.moveCrop": "끌어서 자르기 영역 이동",
+  "imageViewer.navigation.jumpToImage": "이미지 번호로 이동 (1–{total})",
   "imageViewer.navigation.exitFullscreen": "전체 화면 종료 ({shortcut})",
   "imageViewer.navigation.fullscreen": "전체 화면 ({shortcut})",
   "imageViewer.navigation.editorPro": "이미지 편집기 (Pro 기능)",

@@ -1186,6 +1186,7 @@
   "imageViewer.navigation.next": "Next image",
   "imageViewer.navigation.holdCompare": "Hold to compare with the original image",
   "imageViewer.navigation.moveCrop": "Drag to move crop",
+  "imageViewer.navigation.jumpToImage": "Jump to image (1–{total})",
   "imageViewer.navigation.exitFullscreen": "Exit fullscreen ({shortcut})",
   "imageViewer.navigation.fullscreen": "Fullscreen ({shortcut})",
   "imageViewer.navigation.editorPro": "Image Editor (Pro Feature)",

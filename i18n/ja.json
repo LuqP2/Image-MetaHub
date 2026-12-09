@@ -1186,6 +1186,7 @@
   "imageViewer.navigation.next": "次の画像",
   "imageViewer.navigation.holdCompare": "長押しして元の画像と比較",
   "imageViewer.navigation.moveCrop": "ドラッグして切り抜き範囲を移動",
+  "imageViewer.navigation.jumpToImage": "画像番号を指定して移動（1〜{total}）",
   "imageViewer.navigation.exitFullscreen": "全画面表示を終了（{shortcut}）",
   "imageViewer.navigation.fullscreen": "全画面表示（{shortcut}）",
   "imageViewer.navigation.editorPro": "画像エディター（Pro 機能）",

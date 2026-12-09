@@ -112,6 +112,7 @@ export type ImageViewerCommand =
   | { type: 'open-texture-map'; imageId: string }
   | { type: 'open-lineage-image'; imageId: string }
   | { type: 'navigate'; direction: 'next' | 'previous' | 'random'; wrap?: boolean }
+  | { type: 'navigate-to-index'; index: number }
   | { type: 'start-trial' }
   | { type: 'close' }
   | { type: 'focus-main' }

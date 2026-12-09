@@ -209,6 +209,7 @@ interface ImageModalProps {
   totalImages?: number;
   onNavigateNext?: () => void;
   onNavigatePrevious?: () => void;
+  onNavigateToIndex?: (index: number) => void;
   /** Advance to the next item, wrapping back to the first one at the end of the list. */
   onNavigateNextWrapping?: () => void;
   /** Jump to a random item of the current navigation list. */
@@ -957,6 +958,7 @@ const ImageModal: React.FC<ImageModalProps> = ({
   totalImages = 0,
   onNavigateNext,
   onNavigatePrevious,
+  onNavigateToIndex,
   onNavigateNextWrapping,
   onNavigateRandom,
   directoryPath,
@@ -976,6 +978,7 @@ const ImageModal: React.FC<ImageModalProps> = ({
 }) => {
   const { t } = useTranslation();
   const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [imagePositionDraft, setImagePositionDraft] = useState<string | null>(null);
   const [isRenaming, setIsRenaming] = useState(false);
   const [newName, setNewName] = useState(image.name.replace(SUPPORTED_MEDIA_EXTENSION_REGEX, ''));
   const [showRawMetadata, setShowRawMetadata] = useState(false);
@@ -4019,9 +4022,66 @@ const ImageModal: React.FC<ImageModalProps> = ({
           )}
 
           <div data-no-window-drag="true" className="absolute top-4 left-4 z-30 max-w-[min(80vw,520px)] rounded-lg border border-white/20 bg-black/60 px-3 py-1 text-sm font-medium text-white backdrop-blur-sm">
-            <div className="whitespace-nowrap text-xs text-white/80">
-              {currentIndex + 1} / {totalImages}
-            </div>
+            {onNavigateToIndex && totalImages > 1 ? (
+              <form
+                className="whitespace-nowrap text-xs text-white/80"
+                onPointerDown={(event) => event.stopPropagation()}
+                onMouseDown={(event) => event.stopPropagation()}
+                onClick={(event) => event.stopPropagation()}
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const input = event.currentTarget.querySelector('input');
+                  if (!input) return;
+
+                  const value = input.value.trim();
+                  const index = Number(value) - 1;
+                  if (!/^\d+$/.test(value) || index < 0 || index >= totalImages) {
+                    input.setCustomValidity(t('imageViewer.navigation.jumpToImage', { total: totalImages }));
+                    input.reportValidity();
+                    return;
+                  }
+
+                  input.blur();
+                  if (index !== currentIndex) {
+                    setIsChainedPlayback(false);
+                    navigationDirectionRef.current = index > currentIndex ? 'next' : 'previous';
+                    onNavigateToIndex(index);
+                  }
+                }}
+              >
+                <label className="inline-flex cursor-text items-center gap-1" title={t('imageViewer.navigation.jumpToImage', { total: totalImages })}>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    aria-label={t('imageViewer.navigation.jumpToImage', { total: totalImages })}
+                    className="cursor-text rounded-sm bg-transparent text-right tabular-nums text-white hover:bg-white/15 focus:bg-white/15 focus:outline focus:outline-1 focus:outline-blue-400"
+                    style={{ width: `${String(totalImages).length}ch` }}
+                    value={imagePositionDraft ?? String(currentIndex + 1)}
+                    onFocus={(event) => event.currentTarget.select()}
+                    onChange={(event) => {
+                      event.currentTarget.setCustomValidity('');
+                      setImagePositionDraft(event.currentTarget.value);
+                    }}
+                    onBlur={(event) => {
+                      event.currentTarget.setCustomValidity('');
+                      setImagePositionDraft(null);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Escape') {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        event.currentTarget.blur();
+                      }
+                    }}
+                  />
+                  <span>/ {totalImages}</span>
+                </label>
+              </form>
+            ) : (
+              <div className="whitespace-nowrap text-xs text-white/80">
+                {currentIndex + 1} / {totalImages}
+              </div>
+            )}
             {isSlideshowMode && slideshowShowFilename && (
               <div className="mt-0.5 truncate" title={image.name}>
                 {image.name}
