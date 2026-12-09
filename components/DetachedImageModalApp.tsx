@@ -286,6 +286,7 @@ const DetachedImageModalApp: React.FC = () => {
       totalImages={snapshot.totalImages}
       onNavigateNext={() => navigate('next')}
       onNavigatePrevious={() => navigate('previous')}
+      onNavigateToIndex={(index) => { void sendCommand({ type: 'navigate-to-index', index }); }}
       onNavigateNextWrapping={() => navigate('next', true)}
       onNavigateRandom={() => navigate('random')}
       directoryPath={snapshot.directoryPath}

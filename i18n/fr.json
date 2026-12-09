@@ -1186,6 +1186,7 @@
   "imageViewer.navigation.next": "Image suivante",
   "imageViewer.navigation.holdCompare": "Maintenir enfoncé pour comparer à l’image d’origine",
   "imageViewer.navigation.moveCrop": "Faire glisser pour déplacer le recadrage",
+  "imageViewer.navigation.jumpToImage": "Aller à l’image (1–{total})",
   "imageViewer.navigation.exitFullscreen": "Quitter le plein écran ({shortcut})",
   "imageViewer.navigation.fullscreen": "Plein écran ({shortcut})",
   "imageViewer.navigation.editorPro": "Éditeur d’images (fonctionnalité Pro)",

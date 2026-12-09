@@ -2430,7 +2430,7 @@ export default function App() {
 
   const handleImageModalNavigate = useCallback((
     modalId: string,
-    direction: 'next' | 'previous' | 'random',
+    target: 'next' | 'previous' | 'random' | number,
     options?: { wrap?: boolean }
   ) => {
     const targetModal = openImageModalsRef.current.find((modal) => modal.modalId === modalId);
@@ -2448,7 +2448,11 @@ export default function App() {
     const resolveNextIndex = () => {
       const total = availableImageIds.length;
 
-      if (direction === 'random') {
+      if (typeof target === 'number') {
+        return Number.isInteger(target) ? target : -1;
+      }
+
+      if (target === 'random') {
         if (total <= 1) {
           return -1;
         }
@@ -2458,7 +2462,7 @@ export default function App() {
         return (currentIndex + offset) % total;
       }
 
-      const step = direction === 'next' ? 1 : -1;
+      const step = target === 'next' ? 1 : -1;
       const rawIndex = currentIndex + step;
 
       if (options?.wrap && total > 0) {
@@ -3769,6 +3773,9 @@ export default function App() {
           case 'navigate':
             handleImageModalNavigate(session.modalId, viewerCommand.direction, { wrap: viewerCommand.wrap });
             break;
+          case 'navigate-to-index':
+            handleImageModalNavigate(session.modalId, viewerCommand.index);
+            break;
           case 'close':
             await api.imageViewerWindowAction({ sessionId, action: 'close' });
             break;
@@ -4967,6 +4974,7 @@ export default function App() {
             totalImages={modal.totalImages}
             onNavigateNext={() => handleImageModalNavigate(modal.modalId, 'next')}
             onNavigatePrevious={() => handleImageModalNavigate(modal.modalId, 'previous')}
+            onNavigateToIndex={(index) => handleImageModalNavigate(modal.modalId, index)}
             onNavigateNextWrapping={() => handleImageModalNavigate(modal.modalId, 'next', { wrap: true })}
             onNavigateRandom={() => handleImageModalNavigate(modal.modalId, 'random')}
             directoryPath={modal.directoryPath}

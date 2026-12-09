@@ -1186,6 +1186,7 @@
   "imageViewer.navigation.next": "下一張圖片",
   "imageViewer.navigation.holdCompare": "按住以與原始圖片比較",
   "imageViewer.navigation.moveCrop": "拖曳以移動裁切區域",
+  "imageViewer.navigation.jumpToImage": "跳到圖片（1–{total}）",
   "imageViewer.navigation.exitFullscreen": "離開全螢幕（{shortcut}）",
   "imageViewer.navigation.fullscreen": "全螢幕（{shortcut}）",
   "imageViewer.navigation.editorPro": "影像編輯器（Pro 功能）",

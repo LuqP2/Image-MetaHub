@@ -1186,6 +1186,7 @@
   "imageViewer.navigation.next": "Próxima imagem",
   "imageViewer.navigation.holdCompare": "Mantenha pressionado para comparar com a imagem original",
   "imageViewer.navigation.moveCrop": "Arraste para mover o recorte",
+  "imageViewer.navigation.jumpToImage": "Ir para a imagem (1–{total})",
   "imageViewer.navigation.exitFullscreen": "Sair da tela cheia ({shortcut})",
   "imageViewer.navigation.fullscreen": "Tela cheia ({shortcut})",
   "imageViewer.navigation.editorPro": "Editor de imagens (recurso Pro)",
