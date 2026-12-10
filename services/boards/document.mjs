@@ -179,6 +179,17 @@ export function normalizeBoardDocument(input) {
         if (!['right', 'down', 'left', 'up'].includes(value.arrowDirection)) fail('Invalid arrow direction.');
         text.arrowDirection = value.arrowDirection;
       }
+      if (value.shape === 'arrow' && value.arrowRotation !== undefined) {
+        const angle = number(value.arrowRotation, 'Arrow rotation');
+        text.arrowRotation = ((angle % 360) + 360) % 360;
+      }
+      if (value.shape === 'callout' && value.calloutTail !== undefined) {
+        const tail = value.calloutTail;
+        if (!record(tail)) fail('Invalid callout pointer.');
+        const offset = number(tail.offset, 'Callout pointer offset', 0);
+        if (offset > 100) fail('Invalid callout pointer offset.');
+        text.calloutTail = { side: side(tail.side), offset, tipX: number(tail.tipX, 'Callout pointer X'), tipY: number(tail.tipY, 'Callout pointer Y') };
+      }
       return { ...text, shape: value.shape, borderColor: color(value.borderColor), borderWidth: value.borderWidth };
     }
     if (!['image', 'video', 'audio', 'model3d'].includes(value.mediaType)) fail('Invalid media type.');

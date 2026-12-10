@@ -52,7 +52,7 @@ export default function CanvasWorkspace({ loading, onOpenImage, onCompareImages,
   const [error, setError] = useState<string | null>(null);
   const [libraryTab, setLibraryTab] = useState<'images' | 'prompts'>('images');
   const [relinkId, setRelinkId] = useState<string | null>(null);
-  const [boardViewer, setBoardViewer] = useState<{ boardId: string; objectId: string } | null>(null);
+  const [boardViewer, setBoardViewer] = useState<{ boardId: string; objectId: string; editThumbnail?: boolean } | null>(null);
   const navigation = useMemo(() => {
     const byId = new Map<string, IndexedImage>();
     session?.document.objects.forEach(object => { if (object.type === 'asset') { const result = resolve(object); if (result.status === 'resolved') byId.set(result.image.id, result.image); } });
@@ -159,7 +159,7 @@ export default function CanvasWorkspace({ loading, onOpenImage, onCompareImages,
   const inspector = resolution?.status === 'resolved' ? <>
     <div className="board-asset-actions"><button className="board-button" onClick={() => selectedAsset && open(selectedAsset)}><ExternalLink size={14}/>{t('canvas.openViewer')}</button>
       {editable && boardId && selectedAsset?.mediaType === 'model3d' && <>
-        {selectedAsset.reference.kind !== 'external' && <button className="board-button" onClick={() => setBoardViewer({ boardId, objectId: selectedAsset.id })}>{t('canvasFeedback.editThumbnailView')}</button>}
+        <button className="board-button" onClick={() => setBoardViewer({ boardId, objectId: selectedAsset.id, editThumbnail: true })}>{t('canvasFeedback.editThumbnailView')}</button>
         {selectedAsset.thumbnailCamera && <button className="board-button" onClick={() => setThumbnailCamera(selectedAsset.id)}>{t('canvasFeedback.resetThumbnailView')}</button>}
       </>}
     {libraryBacked && <button className="board-button" aria-pressed={Boolean(resolution.image.isFavorite)} onClick={() => { void useImageStore.getState().toggleFavorite(resolution.image.id).catch(cause => setError(String(cause))); }}><Star size={14} fill={resolution.image.isFavorite ? "currentColor" : "none"}/>{t('canvas.favorite')}</button>}</div>
@@ -234,7 +234,7 @@ export default function CanvasWorkspace({ loading, onOpenImage, onCompareImages,
     {viewerObject && viewerImage?.status === 'resolved' && <BoardExternalViewer key={viewerObject.id}
       image={viewerImage.image} directoryPath={viewerDirectory} close={() => setBoardViewer(null)}
       modelCamera={viewerObject.thumbnailCamera}
-      onUseModelCamera={editable && viewerObject.mediaType === 'model3d' ? camera => setThumbnailCamera(viewerObject.id, camera) : undefined} />}
+      onUseModelCamera={editable && boardViewer?.editThumbnail && viewerObject.mediaType === 'model3d' ? camera => setThumbnailCamera(viewerObject.id, camera) : undefined} />}
     {!canUseCanvas && <div className="border-b border-gray-700 p-2 text-sm"><button onClick={() => showProModal('canvas')}>{t('canvas.enable')}</button></div>}
     {error && <div role="alert" className="border-b border-red-500/40 p-2 text-sm text-red-300">{error}<button className="ml-3 underline" onClick={() => setError(null)}>{t('licensing.dismiss')}</button></div>}
     <BoardWorkspace onDropFiles={(files, anchor) => { void dropFiles(files, anchor); }} editable={canUseCanvas} resolveAsset={resolve} onOpenAsset={open}

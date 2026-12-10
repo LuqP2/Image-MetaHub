@@ -3659,5 +3659,9 @@
   "canvasFeedback.arrowDirection": "Arrow direction",
   "canvasFeedback.editThumbnailView": "Set thumbnail view",
   "canvasFeedback.useThumbnailView": "Use this view as thumbnail",
-  "canvasFeedback.resetThumbnailView": "Reset thumbnail view"
+  "canvasFeedback.resetThumbnailView": "Reset thumbnail view",
+  "promptLibrary.manualOrder": "Manual order",
+  "canvasFeedback.rotateArrow": "Rotate arrow",
+  "canvasFeedback.calloutBase": "Move callout pointer base",
+  "canvasFeedback.calloutTip": "Move callout pointer tip"
 }

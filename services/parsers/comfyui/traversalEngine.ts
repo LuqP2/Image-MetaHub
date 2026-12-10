@@ -8,6 +8,7 @@ interface TraversalState {
   targetParam: ComfyTraversableParam | 'generic';
   expectedType: ComfyNodeDataType;
   visitedLinks: Set<string>;
+  promptInstructions?: Set<string>;
 }
 
 function readScalarControlValue(node: ParserNode | null | undefined): unknown {
@@ -407,8 +408,8 @@ function selectBestPromptValue(values: any[], paramType: ComfyTraversableParam):
     });
 }
 
-export function resolve(args: { startNode: ParserNode, param: ComfyTraversableParam, graph: Graph }): any {
-    const initialState = createInitialState(args.param);
+export function resolve(args: { startNode: ParserNode, param: ComfyTraversableParam, graph: Graph, promptInstructions?: Set<string> }): any {
+    const initialState = { ...createInitialState(args.param), promptInstructions: args.promptInstructions };
 
     // Check if this parameter needs accumulation across multiple nodes
     const needsAccumulation = checkIfParamNeedsAccumulation(args.startNode, args.param, args.graph);

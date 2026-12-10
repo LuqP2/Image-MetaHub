@@ -3659,5 +3659,9 @@
   "canvasFeedback.arrowDirection": "Direction de la flèche",
   "canvasFeedback.editThumbnailView": "Définir la vue de la miniature",
   "canvasFeedback.useThumbnailView": "Utiliser cette vue comme miniature",
-  "canvasFeedback.resetThumbnailView": "Réinitialiser la vue de la miniature"
+  "canvasFeedback.resetThumbnailView": "Réinitialiser la vue de la miniature",
+  "promptLibrary.manualOrder": "Ordre manuel",
+  "canvasFeedback.rotateArrow": "Faire pivoter la flèche",
+  "canvasFeedback.calloutBase": "Déplacer la base du pointeur de la bulle",
+  "canvasFeedback.calloutTip": "Déplacer la pointe de la bulle"
 }

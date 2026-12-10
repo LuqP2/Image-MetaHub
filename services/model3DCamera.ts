@@ -15,6 +15,59 @@ interface CameraRuntime {
   perspective: Three.PerspectiveCamera; orthographic: Three.OrthographicCamera;
   controls: OrbitControls; createControls: (camera: Three.Camera) => OrbitControls;
 }
+
+export function frameModel3D(
+  camera: Three.PerspectiveCamera | Three.OrthographicCamera,
+  box: Three.Box3,
+  target: Three.Vector3,
+  reset = false,
+): void {
+  if (box.isEmpty()) return;
+  const center = box.getCenter(new Vector3());
+  const half = box.getSize(new Vector3()).multiplyScalar(0.5);
+  const back = camera.position.clone().sub(target);
+  if (reset || back.lengthSq() < Number.EPSILON) back.set(1.7, 1.25, 1.7);
+  if (reset) camera.up.set(0, 1, 0);
+  back.normalize();
+  const axes = new Matrix4().lookAt(back, new Vector3(), camera.up);
+  const right = new Vector3().setFromMatrixColumn(axes, 0);
+  const up = new Vector3().setFromMatrixColumn(axes, 1);
+  const perspective = 'fov' in camera;
+  const margin = 1.1;
+  const tanY = perspective ? Math.tan(camera.fov * Math.PI / 360) : 1;
+  const tanX = perspective ? tanY * camera.aspect : 1;
+  let distance = 0;
+  let extentX = 0;
+  let extentY = 0;
+  const corner = new Vector3();
+  const depth = Math.abs(back.x) * half.x + Math.abs(back.y) * half.y + Math.abs(back.z) * half.z;
+  for (const x of [-half.x, half.x]) {
+    for (const y of [-half.y, half.y]) {
+      for (const z of [-half.z, half.z]) {
+        corner.set(x, y, z);
+        const horizontal = Math.abs(corner.dot(right)) * margin;
+        const vertical = Math.abs(corner.dot(up)) * margin;
+        extentX = Math.max(extentX, horizontal);
+        extentY = Math.max(extentY, vertical);
+        distance = Math.max(distance, corner.dot(back) + Math.max(horizontal / tanX, vertical / tanY));
+      }
+    }
+  }
+  const padding = Math.max(half.length() * 0.01, 0.001);
+  if (perspective) {
+    camera.zoom = 1;
+  } else {
+    camera.zoom = 1 / Math.max(padding, extentX * 2 / (camera.right - camera.left),
+      extentY * 2 / (camera.top - camera.bottom));
+  }
+  distance = Math.max(depth + padding * 2, distance);
+  camera.position.copy(center).addScaledVector(back, distance);
+  camera.near = padding / 100;
+  camera.far = distance + Math.max(half.length(), padding) * 1000;
+  camera.lookAt(center);
+  camera.updateProjectionMatrix();
+}
+
 function bounds(runtime: CameraRuntime) {
   const sphere = new runtime.THREE.Box3().setFromObject(runtime.model).getBoundingSphere(new runtime.THREE.Sphere());
   return { center: sphere.center, radius: Math.max(sphere.radius, .01) };

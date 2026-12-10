@@ -6,6 +6,12 @@ export type BoardTool = 'select' | 'text' | 'frame' | 'connect' | 'sticky' | Boa
 export type BoardShape = 'rectangle' | 'ellipse' | 'diamond' | 'callout' | 'arrow';
 export type BoardArrowDirection = 'right' | 'down' | 'left' | 'up';
 export type BoardSide = 'top' | 'right' | 'bottom' | 'left';
+export interface BoardCalloutTail {
+  side: BoardSide;
+  offset: number;
+  tipX: number;
+  tipY: number;
+}
 export type BoardMediaType = 'image' | 'video' | 'audio' | 'model3d';
 export type BoardMetadataField = 'model' | 'loras' | 'seed' | 'dimensions' | 'generator' | 'rating' | 'prompt';
 
@@ -71,6 +77,8 @@ export interface BoardStickyObject extends BoardObjectBase {
 }
 export interface BoardShapeObject extends BoardObjectBase {
   type: 'shape'; shape: BoardShape; arrowDirection?: BoardArrowDirection; text: string; fontSize: number; color: string; borderColor: string; borderWidth: number;
+  arrowRotation?: number;
+  calloutTail?: BoardCalloutTail;
   fontFamily?: string;
   textColor?: string;
   textAlign?: 'left' | 'center' | 'right';

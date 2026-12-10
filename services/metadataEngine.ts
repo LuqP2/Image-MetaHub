@@ -195,7 +195,10 @@ const isSupportedMetaHubPayload = (value: unknown): value is MetadataRecord => {
   );
 };
 
-async function readMediaMetadataWithFfprobe(filePath: string): Promise<{ comment?: string; description?: string; title?: string; video?: VideoInfo | null; audio?: AudioInfo | null } | null> {
+async function readMediaMetadataWithFfprobe(filePath: string): Promise<{
+  comment?: string; description?: string; title?: string; prompt?: string; workflow?: string;
+  video?: VideoInfo | null; audio?: AudioInfo | null;
+} | null> {
   const ffprobePath = process.env.FFPROBE_PATH || 'ffprobe';
 
   try {
@@ -209,7 +212,7 @@ async function readMediaMetadataWithFfprobe(filePath: string): Promise<{ comment
 
     const payload = JSON.parse(stdout) as VideoProbePayload;
     const format = payload.format ?? {};
-    const tags = format.tags ?? {};
+    const tags = Object.fromEntries(Object.entries(format.tags ?? {}).map(([name, value]) => [name.toLowerCase(), value]));
     const streams = Array.isArray(payload.streams) ? payload.streams : [];
     const videoStream = streams.find((stream) => stream?.codec_type === 'video') ?? null;
     const audioStream = streams.find((stream) => stream?.codec_type === 'audio') ?? null;
@@ -218,6 +221,8 @@ async function readMediaMetadataWithFfprobe(filePath: string): Promise<{ comment
       comment: tags.comment,
       description: tags.description,
       title: tags.title,
+      prompt: tags.prompt,
+      workflow: tags.workflow,
       video: videoStream ? buildVideoInfoFromProbe(videoStream, format) : buildVideoInfoFromProbe({}, format),
       audio: audioStream ? buildAudioInfoFromProbe(audioStream, format) : null,
     };
@@ -536,6 +541,9 @@ export async function parseImageFile(filePath: string): Promise<MetadataEngineRe
       const basic = await readBasicMp4Metadata(absolutePath).catch(() => null);
       if (basic) {
         mediaMetadata = {
+          comment: basic.comment,
+          prompt: basic.prompt,
+          workflow: basic.workflow,
           video: {
             frame_rate: null,
             frame_count: null,
@@ -554,6 +562,8 @@ export async function parseImageFile(filePath: string): Promise<MetadataEngineRe
         description: mediaMetadata.description,
         comment: mediaMetadata.comment,
         title: mediaMetadata.title,
+        ...(mediaMetadata.prompt ? { prompt: mediaMetadata.prompt } : {}),
+        ...(mediaMetadata.workflow ? { workflow: mediaMetadata.workflow } : {}),
       };
 
       if (mediaMetadata.comment) {
@@ -633,8 +643,8 @@ export async function parseImageFile(filePath: string): Promise<MetadataEngineRe
     metadata.height = metadata.height || dimensions.height;
   }
   if (metadata && isVideo && videoInfo) {
-    metadata.width = metadata.width || (videoInfo.width ?? 0);
-    metadata.height = metadata.height || (videoInfo.height ?? 0);
+    metadata.width = videoInfo.width || metadata.width || 0;
+    metadata.height = videoInfo.height || metadata.height || 0;
     metadata.media_type = 'video';
     metadata.video = metadata.video ?? videoInfo;
     metadata.audio = metadata.audio ?? audioInfo;

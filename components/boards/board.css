@@ -165,7 +165,14 @@
 .board-tab .board-button { max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .board-creative { width:100%; height:100%; position:relative; color:#172033; }
 .board-creative-background { position:absolute; inset:0; width:100%; height:100%; border-radius:5px; }
-.board-shape-background { position:absolute; inset:0; width:100%; height:100%; border-radius:5px; }
+.board-shape-background { position:absolute; inset:0; width:100%; height:100%; border-radius:5px; overflow:visible; }
+.board-arrow-face { position:absolute; left:50%; top:50%; }
+.board-creative-content.board-shape-text--arrow { position:absolute; inset:32% auto auto 4%; width:54%; height:36%; padding:0 3%; display:grid; align-items:center; }
+.board-shape-text--arrow .board-creative-input { min-height:0; text-align:inherit; }
+.board-shape-handle { position:absolute; z-index:15; transform:translate(-50%,-50%); display:grid; place-items:center; width:18px; height:18px; border:1px solid rgb(var(--accent)); border-radius:50%; color:rgb(var(--gray-100)); background:rgb(var(--gray-900)); cursor:grab; touch-action:none; }
+.board-shape-handle:active { cursor:grabbing; }
+.board-shape-handle--rotate { width:24px; height:24px; }
+.board-shape-handle--tip { border-radius:3px; background:rgb(var(--accent)); }
 .board-creative--link { color:rgb(var(--gray-100)); }
 .board-creative--link .board-creative-background { background:rgb(var(--gray-900)); border:2px solid; }
 .board-creative-content { position:relative; padding:16px; width:100%; height:100%; overflow:hidden; box-sizing:border-box; }

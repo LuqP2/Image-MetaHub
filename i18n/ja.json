@@ -3659,5 +3659,9 @@
   "canvasFeedback.arrowDirection": "矢印の向き",
   "canvasFeedback.editThumbnailView": "サムネイルの視点を設定",
   "canvasFeedback.useThumbnailView": "この視点をサムネイルに使用",
-  "canvasFeedback.resetThumbnailView": "サムネイルの視点をリセット"
+  "canvasFeedback.resetThumbnailView": "サムネイルの視点をリセット",
+  "promptLibrary.manualOrder": "手動順",
+  "canvasFeedback.rotateArrow": "矢印を回転",
+  "canvasFeedback.calloutBase": "吹き出しのしっぽの付け根を移動",
+  "canvasFeedback.calloutTip": "吹き出しのしっぽの先端を移動"
 }

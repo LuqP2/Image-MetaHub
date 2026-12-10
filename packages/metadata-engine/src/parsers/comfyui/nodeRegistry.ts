@@ -41,12 +41,17 @@ function resolveFirstTextInput(
 const generatedTextPrompt: ParamMappingRule = {
   source: 'custom_extractor',
   extractor: (node, state, graph, traverse) => {
+    if (state.promptInstructions) {
+      const instruction = resolveFirstTextInput(node, state, graph, traverse, ['system_prompt']);
+      if (instruction?.trim()) state.promptInstructions.add(instruction.trim());
+    }
     const input = node.inputs.prompt;
     const source = Array.isArray(input) && input[1] === 0 ? graph[input[0]] : null;
     if (source && source.mode !== 2 && source.mode !== 4) {
       if (source.class_type === 'StringConcatenate') {
         const prefix = resolveFirstTextInput(source, state, graph, traverse, ['string_a']);
         if (prefix?.trimStart().startsWith('You are an expert prompt engineer for text-to-image models.')) {
+          state.promptInstructions?.add(prefix.trim());
           return resolveFirstTextInput(source, state, graph, traverse, ['string_b']);
         }
       }
@@ -60,6 +65,35 @@ const generatedTextPrompt: ParamMappingRule = {
     return extractConditioningText(node, state, graph, traverse, 'prompt', 0);
   },
 };
+
+const videoOutput = (input: 'video' | 'images'): NodeDefinition => ({
+  category: 'IO',
+  roles: ['SINK', 'PASS_THROUGH'],
+  inputs: { [input]: { type: input === 'video' ? 'ANY' : 'IMAGE' } },
+  outputs: {},
+  widget_order: ['filename_prefix'],
+  param_mapping: {
+    prompt: { source: 'trace', input },
+    negativePrompt: { source: 'trace', input },
+  },
+});
+
+const partnerVideo = (promptKey: string): NodeDefinition => ({
+  category: 'IO',
+  roles: ['SOURCE'],
+  inputs: { model: { type: 'STRING' }, [promptKey]: { type: 'STRING' } },
+  outputs: { VIDEO: { type: 'ANY' } },
+  widget_order: ['model', promptKey],
+  param_mapping: {
+    prompt: { source: 'custom_extractor', extractor: (node, state, graph, traverse) =>
+      extractConditioningText(node, state, graph, traverse, promptKey, -1)
+      ?? extractConditioningText(node, state, graph, traverse, 'prompt', -1)
+      ?? (typeof node.inputs.model?.prompt === 'string' ? node.inputs.model.prompt : null)
+      ?? extractConditioningText(node, state, graph, traverse, promptKey, 1) },
+    model: { source: 'custom_extractor', extractor: (node, state, graph, traverse) =>
+      extractConditioningText(node, state, graph, traverse, 'model', 0) },
+  },
+});
 
 const expandedCaptionPrompt: ParamMappingRule = {
   source: 'custom_extractor',
@@ -798,6 +832,51 @@ export const NodeRegistry: Record<string, NodeDefinition> = {
   },
 
   // Common ComfyUI nodes that might appear in workflows
+  SaveVideo: videoOutput('video'),
+  SaveWEBM: videoOutput('images'),
+  HappyWanImageToVideoApi: partnerVideo('model.prompt'),
+  ByteDance2ReferenceNodeV2: partnerVideo('model.prompt'),
+  ByteDance2FirstLastFrameNode: partnerVideo('prompt'),
+  MinimaxHailuo03FirstLastFrameNode: partnerVideo('model.prompt'),
+
+  CreateVideo: {
+    category: 'IO', roles: ['PASS_THROUGH'],
+    inputs: { images: { type: 'IMAGE' } },
+    outputs: { VIDEO: { type: 'ANY' } },
+    param_mapping: {
+      prompt: { source: 'trace', input: 'images' },
+      negativePrompt: { source: 'trace', input: 'images' },
+    },
+  },
+  LTXVConditioning: {
+    category: 'CONDITIONING', roles: ['TRANSFORM'],
+    inputs: { positive: { type: 'CONDITIONING' }, negative: { type: 'CONDITIONING' } },
+    outputs: { positive: { type: 'CONDITIONING' }, negative: { type: 'CONDITIONING' } },
+    param_mapping: {
+      prompt: { source: 'trace', input: 'positive' },
+      negativePrompt: { source: 'trace', input: 'negative' },
+    },
+  },
+  LTXVDualCFGGuider: {
+    category: 'CONDITIONING', roles: ['TRANSFORM'],
+    inputs: { positive: { type: 'CONDITIONING' }, negative: { type: 'CONDITIONING' }, model: { type: 'MODEL' } },
+    outputs: { GUIDER: { type: 'GUIDER' } },
+    param_mapping: {
+      prompt: { source: 'trace', input: 'positive' },
+      negativePrompt: { source: 'trace', input: 'negative' },
+      model: { source: 'trace', input: 'model' },
+      cfg: { source: 'widget', key: 'cfg' },
+    },
+    widget_order: ['cfg', 'cfg2'],
+  },
+  TextGenerateLTX2Prompt: {
+    category: 'UTILS', roles: ['SOURCE'],
+    inputs: { prompt: { type: 'STRING' } },
+    outputs: { generated_text: { type: 'STRING' } },
+    widget_order: ['prompt'],
+    param_mapping: { prompt: generatedTextPrompt, negativePrompt: generatedTextPrompt },
+  },
+
   SaveImage: {
     category: 'IO', roles: ['SINK', 'PASS_THROUGH'],
     inputs: { images: { type: 'IMAGE' } }, 
@@ -1661,6 +1740,16 @@ export const NodeRegistry: Record<string, NodeDefinition> = {
         extractConditioningText(node, state, graph, traverse, 'prompt', 1) },
       model: { source: 'custom_extractor', extractor: (node, state, graph, traverse) =>
         extractConditioningText(node, state, graph, traverse, 'model', 0) },
+    },
+  },
+  MiniMaxH3ImageToVideo: {
+    category: 'CONDITIONING', roles: ['SOURCE'],
+    inputs: { prompt: { type: 'STRING' } },
+    outputs: { positive: { type: 'CONDITIONING' }, latent: { type: 'LATENT' } },
+    widget_order: ['prompt', 'width', 'height', 'length'],
+    param_mapping: {
+      prompt: { source: 'custom_extractor', extractor: (node, state, graph, traverse) =>
+        extractConditioningText(node, state, graph, traverse, 'prompt', 0) },
     },
   },
   MiniMaxH3ReferenceToVideo: {

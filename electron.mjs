@@ -695,7 +695,7 @@ async function readMediaMetadataWithFfprobe(filePath) {
   const output = typeof stdout === 'string' ? stdout : stdout.toString('utf8');
   const payload = JSON.parse(output);
   const format = payload?.format ?? {};
-  const tags = format.tags ?? {};
+  const tags = Object.fromEntries(Object.entries(format.tags ?? {}).map(([name, value]) => [name.toLowerCase(), value]));
   const streams = Array.isArray(payload?.streams) ? payload.streams : [];
   const videoStream = streams.find((stream) => stream?.codec_type === 'video') ?? null;
   const audioStream = streams.find((stream) => stream?.codec_type === 'audio') ?? null;
@@ -704,6 +704,8 @@ async function readMediaMetadataWithFfprobe(filePath) {
     comment: tags.comment,
     description: tags.description,
     title: tags.title,
+    prompt: tags.prompt,
+    workflow: tags.workflow,
     video: videoStream ? buildVideoInfoFromProbe(videoStream, format) : buildVideoInfoFromProbe({}, format),
     audio: audioStream ? buildAudioInfoFromProbe(audioStream, format) : null,
   };
@@ -7795,6 +7797,9 @@ function setupFileOperationHandlers() {
         const basic = await readBasicMp4Metadata(filePath).catch(() => null);
         if (basic) {
           return {
+            comment: basic.comment,
+            prompt: basic.prompt,
+            workflow: basic.workflow,
             video: {
               frame_rate: null,
               frame_count: null,
@@ -8124,6 +8129,9 @@ function setupFileOperationHandlers() {
           if (basic) {
             return {
               success: true,
+              comment: basic.comment,
+              prompt: basic.prompt,
+              workflow: basic.workflow,
               video: {
                 frame_rate: null,
                 frame_count: null,

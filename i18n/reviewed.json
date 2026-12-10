@@ -3660,7 +3660,11 @@
     "canvasFeedback.arrowDirection": "d1e7dbd1c9e42a2c410b25513fd4bf228564a24c73a3b8c047361486ea7833a6",
     "canvasFeedback.editThumbnailView": "76ac62c0a9903917c3784a8558c5740a97086b9d4f2ede3c6554e95f235a63f5",
     "canvasFeedback.useThumbnailView": "1939f0bc8d1ed2966147b74e3ad6cbc734b58f6941c86816eea1002770d81cee",
-    "canvasFeedback.resetThumbnailView": "a9b527bebfbe3c5821225d9f236125dfe50840571951feaca3930b66052ce0e7"
+    "canvasFeedback.resetThumbnailView": "a9b527bebfbe3c5821225d9f236125dfe50840571951feaca3930b66052ce0e7",
+    "promptLibrary.manualOrder": "363493371020cd48d087d7cb10f5715523179915154f438e1e581b07afd3285e",
+    "canvasFeedback.rotateArrow": "fa033adee15b12e93150dfcffa6870541799d1ff3a02fa020719805e621196b1",
+    "canvasFeedback.calloutBase": "004674a2978b8828ceffeb95f93c872ef9d111942b921997e6a757cf02519e78",
+    "canvasFeedback.calloutTip": "6732505783a9721f899a9b163d446ef3bd3f9e3063401e73778cf7143f7cff8b"
   },
   "pt-BR": {
     "settings.appearance.appearance": "3907fa7f80722a6fc58cd8c1bd30abf7638095d6774f183b6e831b7093957d1b",
@@ -7323,7 +7327,11 @@
     "canvasFeedback.arrowDirection": "d1e7dbd1c9e42a2c410b25513fd4bf228564a24c73a3b8c047361486ea7833a6",
     "canvasFeedback.editThumbnailView": "76ac62c0a9903917c3784a8558c5740a97086b9d4f2ede3c6554e95f235a63f5",
     "canvasFeedback.useThumbnailView": "1939f0bc8d1ed2966147b74e3ad6cbc734b58f6941c86816eea1002770d81cee",
-    "canvasFeedback.resetThumbnailView": "a9b527bebfbe3c5821225d9f236125dfe50840571951feaca3930b66052ce0e7"
+    "canvasFeedback.resetThumbnailView": "a9b527bebfbe3c5821225d9f236125dfe50840571951feaca3930b66052ce0e7",
+    "promptLibrary.manualOrder": "363493371020cd48d087d7cb10f5715523179915154f438e1e581b07afd3285e",
+    "canvasFeedback.rotateArrow": "fa033adee15b12e93150dfcffa6870541799d1ff3a02fa020719805e621196b1",
+    "canvasFeedback.calloutBase": "004674a2978b8828ceffeb95f93c872ef9d111942b921997e6a757cf02519e78",
+    "canvasFeedback.calloutTip": "6732505783a9721f899a9b163d446ef3bd3f9e3063401e73778cf7143f7cff8b"
   },
   "ja": {
     "settings.appearance.appearance": "3907fa7f80722a6fc58cd8c1bd30abf7638095d6774f183b6e831b7093957d1b",
@@ -10986,7 +10994,11 @@
     "canvasFeedback.arrowDirection": "d1e7dbd1c9e42a2c410b25513fd4bf228564a24c73a3b8c047361486ea7833a6",
     "canvasFeedback.editThumbnailView": "76ac62c0a9903917c3784a8558c5740a97086b9d4f2ede3c6554e95f235a63f5",
     "canvasFeedback.useThumbnailView": "1939f0bc8d1ed2966147b74e3ad6cbc734b58f6941c86816eea1002770d81cee",
-    "canvasFeedback.resetThumbnailView": "a9b527bebfbe3c5821225d9f236125dfe50840571951feaca3930b66052ce0e7"
+    "canvasFeedback.resetThumbnailView": "a9b527bebfbe3c5821225d9f236125dfe50840571951feaca3930b66052ce0e7",
+    "promptLibrary.manualOrder": "363493371020cd48d087d7cb10f5715523179915154f438e1e581b07afd3285e",
+    "canvasFeedback.rotateArrow": "fa033adee15b12e93150dfcffa6870541799d1ff3a02fa020719805e621196b1",
+    "canvasFeedback.calloutBase": "004674a2978b8828ceffeb95f93c872ef9d111942b921997e6a757cf02519e78",
+    "canvasFeedback.calloutTip": "6732505783a9721f899a9b163d446ef3bd3f9e3063401e73778cf7143f7cff8b"
   },
   "de": {
     "settings.appearance.appearance": "3907fa7f80722a6fc58cd8c1bd30abf7638095d6774f183b6e831b7093957d1b",
@@ -14649,7 +14661,11 @@
     "canvasFeedback.arrowDirection": "d1e7dbd1c9e42a2c410b25513fd4bf228564a24c73a3b8c047361486ea7833a6",
     "canvasFeedback.editThumbnailView": "76ac62c0a9903917c3784a8558c5740a97086b9d4f2ede3c6554e95f235a63f5",
     "canvasFeedback.useThumbnailView": "1939f0bc8d1ed2966147b74e3ad6cbc734b58f6941c86816eea1002770d81cee",
-    "canvasFeedback.resetThumbnailView": "a9b527bebfbe3c5821225d9f236125dfe50840571951feaca3930b66052ce0e7"
+    "canvasFeedback.resetThumbnailView": "a9b527bebfbe3c5821225d9f236125dfe50840571951feaca3930b66052ce0e7",
+    "promptLibrary.manualOrder": "363493371020cd48d087d7cb10f5715523179915154f438e1e581b07afd3285e",
+    "canvasFeedback.rotateArrow": "fa033adee15b12e93150dfcffa6870541799d1ff3a02fa020719805e621196b1",
+    "canvasFeedback.calloutBase": "004674a2978b8828ceffeb95f93c872ef9d111942b921997e6a757cf02519e78",
+    "canvasFeedback.calloutTip": "6732505783a9721f899a9b163d446ef3bd3f9e3063401e73778cf7143f7cff8b"
   },
   "fr": {
     "settings.appearance.appearance": "3907fa7f80722a6fc58cd8c1bd30abf7638095d6774f183b6e831b7093957d1b",
@@ -18312,7 +18328,11 @@
     "canvasFeedback.arrowDirection": "d1e7dbd1c9e42a2c410b25513fd4bf228564a24c73a3b8c047361486ea7833a6",
     "canvasFeedback.editThumbnailView": "76ac62c0a9903917c3784a8558c5740a97086b9d4f2ede3c6554e95f235a63f5",
     "canvasFeedback.useThumbnailView": "1939f0bc8d1ed2966147b74e3ad6cbc734b58f6941c86816eea1002770d81cee",
-    "canvasFeedback.resetThumbnailView": "a9b527bebfbe3c5821225d9f236125dfe50840571951feaca3930b66052ce0e7"
+    "canvasFeedback.resetThumbnailView": "a9b527bebfbe3c5821225d9f236125dfe50840571951feaca3930b66052ce0e7",
+    "promptLibrary.manualOrder": "363493371020cd48d087d7cb10f5715523179915154f438e1e581b07afd3285e",
+    "canvasFeedback.rotateArrow": "fa033adee15b12e93150dfcffa6870541799d1ff3a02fa020719805e621196b1",
+    "canvasFeedback.calloutBase": "004674a2978b8828ceffeb95f93c872ef9d111942b921997e6a757cf02519e78",
+    "canvasFeedback.calloutTip": "6732505783a9721f899a9b163d446ef3bd3f9e3063401e73778cf7143f7cff8b"
   },
   "ko": {
     "settings.appearance.appearance": "3907fa7f80722a6fc58cd8c1bd30abf7638095d6774f183b6e831b7093957d1b",
@@ -21975,7 +21995,11 @@
     "canvasFeedback.arrowDirection": "d1e7dbd1c9e42a2c410b25513fd4bf228564a24c73a3b8c047361486ea7833a6",
     "canvasFeedback.editThumbnailView": "76ac62c0a9903917c3784a8558c5740a97086b9d4f2ede3c6554e95f235a63f5",
     "canvasFeedback.useThumbnailView": "1939f0bc8d1ed2966147b74e3ad6cbc734b58f6941c86816eea1002770d81cee",
-    "canvasFeedback.resetThumbnailView": "a9b527bebfbe3c5821225d9f236125dfe50840571951feaca3930b66052ce0e7"
+    "canvasFeedback.resetThumbnailView": "a9b527bebfbe3c5821225d9f236125dfe50840571951feaca3930b66052ce0e7",
+    "promptLibrary.manualOrder": "363493371020cd48d087d7cb10f5715523179915154f438e1e581b07afd3285e",
+    "canvasFeedback.rotateArrow": "fa033adee15b12e93150dfcffa6870541799d1ff3a02fa020719805e621196b1",
+    "canvasFeedback.calloutBase": "004674a2978b8828ceffeb95f93c872ef9d111942b921997e6a757cf02519e78",
+    "canvasFeedback.calloutTip": "6732505783a9721f899a9b163d446ef3bd3f9e3063401e73778cf7143f7cff8b"
   },
   "zh-CN": {
     "settings.appearance.appearance": "3907fa7f80722a6fc58cd8c1bd30abf7638095d6774f183b6e831b7093957d1b",
@@ -25638,7 +25662,11 @@
     "canvasFeedback.arrowDirection": "d1e7dbd1c9e42a2c410b25513fd4bf228564a24c73a3b8c047361486ea7833a6",
     "canvasFeedback.editThumbnailView": "76ac62c0a9903917c3784a8558c5740a97086b9d4f2ede3c6554e95f235a63f5",
     "canvasFeedback.useThumbnailView": "1939f0bc8d1ed2966147b74e3ad6cbc734b58f6941c86816eea1002770d81cee",
-    "canvasFeedback.resetThumbnailView": "a9b527bebfbe3c5821225d9f236125dfe50840571951feaca3930b66052ce0e7"
+    "canvasFeedback.resetThumbnailView": "a9b527bebfbe3c5821225d9f236125dfe50840571951feaca3930b66052ce0e7",
+    "promptLibrary.manualOrder": "363493371020cd48d087d7cb10f5715523179915154f438e1e581b07afd3285e",
+    "canvasFeedback.rotateArrow": "fa033adee15b12e93150dfcffa6870541799d1ff3a02fa020719805e621196b1",
+    "canvasFeedback.calloutBase": "004674a2978b8828ceffeb95f93c872ef9d111942b921997e6a757cf02519e78",
+    "canvasFeedback.calloutTip": "6732505783a9721f899a9b163d446ef3bd3f9e3063401e73778cf7143f7cff8b"
   },
   "zh-TW": {
     "settings.appearance.appearance": "3907fa7f80722a6fc58cd8c1bd30abf7638095d6774f183b6e831b7093957d1b",
@@ -29301,6 +29329,10 @@
     "canvasFeedback.arrowDirection": "d1e7dbd1c9e42a2c410b25513fd4bf228564a24c73a3b8c047361486ea7833a6",
     "canvasFeedback.editThumbnailView": "76ac62c0a9903917c3784a8558c5740a97086b9d4f2ede3c6554e95f235a63f5",
     "canvasFeedback.useThumbnailView": "1939f0bc8d1ed2966147b74e3ad6cbc734b58f6941c86816eea1002770d81cee",
-    "canvasFeedback.resetThumbnailView": "a9b527bebfbe3c5821225d9f236125dfe50840571951feaca3930b66052ce0e7"
+    "canvasFeedback.resetThumbnailView": "a9b527bebfbe3c5821225d9f236125dfe50840571951feaca3930b66052ce0e7",
+    "promptLibrary.manualOrder": "363493371020cd48d087d7cb10f5715523179915154f438e1e581b07afd3285e",
+    "canvasFeedback.rotateArrow": "fa033adee15b12e93150dfcffa6870541799d1ff3a02fa020719805e621196b1",
+    "canvasFeedback.calloutBase": "004674a2978b8828ceffeb95f93c872ef9d111942b921997e6a757cf02519e78",
+    "canvasFeedback.calloutTip": "6732505783a9721f899a9b163d446ef3bd3f9e3063401e73778cf7143f7cff8b"
   }
 }

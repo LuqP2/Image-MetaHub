@@ -3847,7 +3847,7 @@ const ImageModal: React.FC<ImageModalProps> = ({
                   modalControls
                   externalCamera={modelCamera}
                   onUseCamera={onUseModelCamera}
-                  onOpenSourceImage={(targetImage) => {
+                  onOpenSourceImage={onUseModelCamera ? undefined : (targetImage) => {
                     setPreviewImage(targetImage);
                     setSelectedImage(targetImage);
                   }}

@@ -3659,5 +3659,9 @@
   "canvasFeedback.arrowDirection": "Direção da seta",
   "canvasFeedback.editThumbnailView": "Definir vista da miniatura",
   "canvasFeedback.useThumbnailView": "Usar esta vista como miniatura",
-  "canvasFeedback.resetThumbnailView": "Restaurar vista da miniatura"
+  "canvasFeedback.resetThumbnailView": "Restaurar vista da miniatura",
+  "promptLibrary.manualOrder": "Ordem manual",
+  "canvasFeedback.rotateArrow": "Girar seta",
+  "canvasFeedback.calloutBase": "Mover a base do ponteiro do balão",
+  "canvasFeedback.calloutTip": "Mover a ponta do ponteiro do balão"
 }

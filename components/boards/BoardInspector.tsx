@@ -38,7 +38,7 @@ export default function BoardInspector({ boardId, editable, assetActions, assetM
     useBoardConnectionStyleStore.getState().setStyle(patch);
     useBoardStore.getState()[continuous ? 'updateInteraction' : 'executeOperation'](boardId, document => connections.reduce((next, edge) => updateConnection(next, edge.id, patch), document));
   };
-  const edit = (property: string, value: string | number) => {
+  const edit = (property: string, value: string | number | undefined) => {
     if (!editable || !object) return;
     useBoardStore.getState().updateInteraction(boardId, document => updateObjects(document, [{ id: object.id, [property]: value }]));
   };
@@ -49,7 +49,7 @@ export default function BoardInspector({ boardId, editable, assetActions, assetM
     {object?.type === 'smart-frame' && <BoardSmartFrameInspector boardId={boardId} frame={object} editable={editable} />}
     {object?.type === 'prompt' && <BoardPromptInspector key={object.id} boardId={boardId} card={object} editable={editable} />}
     <BoardSelectionStyles boardId={boardId} editable={editable} includeText={false} includeTypography={false} />
-    {selected.some(item => item.type === 'text' || (item.type === 'shape' && item.shape !== 'arrow')) && <BoardTextStyles boardId={boardId} editable={editable} />}
+    {selected.some(item => item.type === 'text' || item.type === 'shape') && <BoardTextStyles boardId={boardId} editable={editable} />}
     {object?.type === 'link' && <><label>{t('imageViewer.collection.title')}<input className="board-input" disabled={!editable} value={object.title} onChange={event => edit('title', event.target.value)} onBlur={commit} /></label><label>URL<input className="board-input" disabled={!editable} defaultValue={object.url} key={object.url} onBlur={event => { try { const url = new URL(event.target.value); if (['http:', 'https:'].includes(url.protocol)) { useBoardStore.getState().executeOperation(boardId, document => ({ ...document, objects: document.objects.map(item => item.id === object.id && item.type === 'link' ? { ...item, url: url.href, preview: undefined } : item) })); } else event.target.value = object.url; } catch { event.target.value = object.url; } }} /></label></>}
     {object?.type === 'text' && /^(https?:\/\/|www\.)[^\s]+$/i.test(object.text.trim()) && <button className="board-button" disabled={!editable} onClick={() => {
       const url = new URL(object.text.trim().startsWith('www.') ? `https://${object.text.trim()}` : object.text.trim());
@@ -70,15 +70,16 @@ export default function BoardInspector({ boardId, editable, assetActions, assetM
     }}>{t(previewBusy ? 'canvasFeedback.fetching' : 'canvasFeedback.fetchPreview')}</button>{previewError && <p role="alert">{previewError}</p>}<small>{t('canvasFeedback.previewHelp')}</small></>}
     {object?.type === 'shape' && object.shape === 'arrow' && <label>
       {t('canvasFeedback.arrowDirection')}
-      <select className="board-select" value={object.arrowDirection ?? 'right'} disabled={!editable}
-        onChange={event => { edit('arrowDirection', event.target.value); commit(); }}>
+      <select className="board-select" value={object.arrowRotation === undefined ? object.arrowDirection ?? 'right' : 'custom'} disabled={!editable}
+        onChange={event => { edit('arrowDirection', event.target.value); edit('arrowRotation', undefined); commit(); }}>
+        {object.arrowRotation !== undefined && <option value="custom" disabled>{Math.round(object.arrowRotation)}°</option>}
         <option value="right">→</option>
         <option value="down">↓</option>
         <option value="left">←</option>
         <option value="up">↑</option>
       </select>
     </label>}
-    {(object?.type === 'text' || (object?.type === 'shape' && object.shape !== 'arrow')) && <>
+    {(object?.type === 'text' || object?.type === 'shape') && <>
       <label className="board-content-field">{t('imageViewer.editor.content')}<textarea aria-label={t('imageViewer.editor.text')} className="board-textarea" disabled={!editable} value={object.text} onChange={event => edit('text', event.target.value)} onBlur={commit} /></label>
     </>}
     {object?.type === 'frame' && <label>{t('imageViewer.collection.title')}<input className="board-input" disabled={!editable} value={object.title} onChange={event => edit('title', event.target.value)} onBlur={commit} /></label>}

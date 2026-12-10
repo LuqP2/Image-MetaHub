@@ -60,6 +60,7 @@ function serializeRow(row) {
     negativePrompt: row.negative_prompt,
     textBasis: row.text_basis,
     source,
+    ...(row.sort_order == null ? {} : { sortOrder: Number(row.sort_order) }),
     ...(row.editor_json ? { editor: normalizeEditor(JSON.parse(row.editor_json)), updatedAt: Number(row.updated_at), revision: Number(row.revision) } : {}),
   };
 }
@@ -153,7 +154,8 @@ export class SavedPromptRepository {
   }
 
   snapshot() {
-    return { folders: this.database.prepare('SELECT id, name FROM prompt_folders ORDER BY name, id').all(), prompts: this.list(), blocks: this.database.prepare('SELECT * FROM prompt_blocks ORDER BY created_at DESC, id DESC').all().map((row) => ({
+    return { folders: this.database.prepare('SELECT id, name, sort_order FROM prompt_folders ORDER BY name, id').all()
+      .map(({ id, name, sort_order }) => ({ id, name, ...(sort_order == null ? {} : { sortOrder: Number(sort_order) }) })), prompts: this.list(), blocks: this.database.prepare('SELECT * FROM prompt_blocks ORDER BY created_at DESC, id DESC').all().map((row) => ({
       id: row.id, createdAt: Number(row.created_at), updatedAt: Number(row.updated_at), revision: Number(row.revision), text: row.text, editor: normalizeEditor(JSON.parse(row.editor_json)),
     })) };
   }
@@ -163,11 +165,17 @@ export class SavedPromptRepository {
       const before = this.snapshot();
       const after = applyMutation(before, command, this.randomUUID, this.now);
       this.database.prepare('DELETE FROM prompt_folders').run();
-      for (const folder of after.folders) this.database.prepare('INSERT INTO prompt_folders (id, name) VALUES (?, ?)').run(folder.id, folder.name);
+      for (const folder of after.folders) this.database.prepare('INSERT INTO prompt_folders (id, name, sort_order) VALUES (?, ?, ?)').run(folder.id, folder.name, folder.sortOrder ?? null);
       const old = new Map([...before.prompts, ...before.blocks].map((p) => [p.id, p]));
       for (const item of [...after.prompts, ...after.blocks]) {
         if (!isUuid(item.id)) throw new SavedPromptRepositoryError('SAVED_PROMPT_INVALID_ID', 'Item id must be a UUID.');
-        if (JSON.stringify(old.get(item.id)) === JSON.stringify(item)) { old.delete(item.id); continue; }
+        const previous = old.get(item.id);
+        old.delete(item.id);
+        if (JSON.stringify(previous) === JSON.stringify(item)) continue;
+        if (!('text' in item) && previous && previous.revision === item.revision && previous.sortOrder !== item.sortOrder) {
+          this.database.prepare('UPDATE saved_prompts SET sort_order = ? WHERE id = ?').run(item.sortOrder ?? null, item.id);
+          continue;
+        }
         item.editor.preview = item.editor.preview && typeof item.editor.preview === 'object' && item.editor.preview.kind !== 'session'
           ? this.#normalizeSource(item.editor.preview) : item.editor.preview;
         if ('text' in item) {
@@ -175,11 +183,10 @@ export class SavedPromptRepository {
             .run(item.id, item.createdAt, item.updatedAt, item.revision, item.text, JSON.stringify(item.editor));
         } else {
           item.source = this.#normalizeSource(item.source);
-          this.database.prepare(`INSERT OR REPLACE INTO saved_prompts (id, created_at, source_created_at, positive_prompt, negative_prompt, text_basis, source_json, prompt_digest, updated_at, revision, editor_json)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(item.id, item.createdAt, item.sourceCreatedAt, item.positivePrompt, item.negativePrompt,
-            item.textBasis, item.source ? JSON.stringify(item.source) : null, this.digest(item.positivePrompt, item.negativePrompt), item.updatedAt, item.revision, JSON.stringify(item.editor));
+          this.database.prepare(`INSERT OR REPLACE INTO saved_prompts (id, created_at, source_created_at, positive_prompt, negative_prompt, text_basis, source_json, prompt_digest, updated_at, revision, editor_json, sort_order)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(item.id, item.createdAt, item.sourceCreatedAt, item.positivePrompt, item.negativePrompt,
+            item.textBasis, item.source ? JSON.stringify(item.source) : null, this.digest(item.positivePrompt, item.negativePrompt), item.updatedAt, item.revision, JSON.stringify(item.editor), item.sortOrder ?? null);
         }
-        old.delete(item.id);
       }
       for (const item of old.values()) this.database.prepare(`DELETE FROM ${'text' in item ? 'prompt_blocks' : 'saved_prompts'} WHERE id = ?`).run(item.id);
       return { ...this.snapshot(), selectedId: after.selectedId };

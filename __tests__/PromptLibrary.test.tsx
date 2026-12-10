@@ -850,18 +850,40 @@ describe('integrated Prompt Library', () => {
     await waitFor(() => expect(mocks.copy).toHaveBeenCalledWith('Studio portrait'));
   });
 
+  it('reorders prompts in manual sort and moves a dragged prompt to another folder tab', async () => {
+    data.folders = [{ id: 'work', name: 'Work' }, { id: 'other', name: 'Other' }];
+    data.prompts.forEach((item, index) => {
+      item.createdAt = index + 1;
+      item.editor!.folderId = 'work';
+    });
+    render(<PromptLibrary onViewSource={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Work', exact: true }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Sort prompts' }), { target: { value: 'manual' } });
+    const studio = screen.getByRole('button', { name: 'Open Studio portrait' });
+    fireEvent.keyDown(studio, { key: 'ArrowUp', altKey: true });
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^Open / })[0].getAttribute('aria-label')).toBe('Open Studio portrait'));
+
+    const transferred = new Map<string, string>();
+    const dataTransfer = { setData: (type: string, value: string) => transferred.set(type, value), getData: (type: string) => transferred.get(type) || '' };
+    fireEvent.dragStart(screen.getByRole('button', { name: 'Open Studio portrait' }).closest('article')!, { dataTransfer });
+    fireEvent.drop(screen.getByRole('button', { name: 'Other', exact: true }), { dataTransfer });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Open Studio portrait' })).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Other', exact: true }));
+    expect(await screen.findByRole('button', { name: 'Open Studio portrait' })).toBeTruthy();
+  });
+
   it('organizes prompts with persistent empty folders, single-item moves and safe folder deletion', async () => {
     render(<PromptLibrary onViewSource={vi.fn()} />);
     await screen.findByRole('button', { name: 'Open Studio portrait' });
     fireEvent.click(screen.getByRole('button', { name: 'New folder' }));
     fireEvent.change(screen.getByLabelText('Folder name'), { target: { value: 'Portraits' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save folder' }));
-    await screen.findByRole('option', { name: 'Portraits' });
+    await screen.findByRole('button', { name: 'Portraits', exact: true });
     const id = data.folders![0].id;
     fireEvent.click(screen.getByRole('button', { name: 'Open Studio portrait' }));
     fireEvent.change(screen.getByLabelText('Move item to folder'), { target: { value: id } });
     await waitFor(() => expect(data.prompts[0].editor?.folderId).toBe(id));
-    fireEvent.change(screen.getByLabelText('Browse prompt folder'), { target: { value: id } });
+    fireEvent.click(screen.getByRole('button', { name: 'Portraits', exact: true }));
     fireEvent.click(screen.getByRole('button', { name: 'Rename folder' }));
     fireEvent.change(screen.getByLabelText('Folder name'), { target: { value: 'Favorites' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save folder' }));
@@ -882,7 +904,7 @@ describe('integrated Prompt Library', () => {
     render(<PromptLibrary onViewSource={vi.fn()} />);
     await screen.findByRole('button', { name: 'Open Studio portrait' });
     if (kind === 'block') fireEvent.click(screen.getByRole('button', { name: 'Blocks', exact: true }));
-    fireEvent.change(screen.getByLabelText('Browse prompt folder'), { target: { value: 'work' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Work', exact: true }));
     await editItem(kind === 'prompt' ? 'Studio portrait' : 'Hair and clothes');
     fireEvent.change(screen.getByLabelText(kind === 'prompt' ? 'Prompt' : 'Block text'), { target: { value: 'Draft before deletion' } });
     vi.spyOn(window, 'confirm').mockReturnValue(true);
@@ -910,7 +932,7 @@ describe('integrated Prompt Library', () => {
   it('retains the folder and saveable draft when saving before folder deletion fails', async () => {
     data.folders = [{ id: 'work', name: 'Work' }]; data.prompts[0].editor!.folderId = 'work';
     render(<PromptLibrary onViewSource={vi.fn()} />); await screen.findByRole('button', { name: 'Open Studio portrait' });
-    fireEvent.change(screen.getByLabelText('Browse prompt folder'), { target: { value: 'work' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Work', exact: true }));
     await editItem('Studio portrait'); fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'Keep my draft' } });
     vi.spyOn(window, 'confirm').mockReturnValue(true); mocks.mutate.mockRejectedValueOnce(new Error('Save unavailable'));
     fireEvent.click(screen.getByRole('button', { name: 'Delete folder' }));
@@ -926,7 +948,7 @@ describe('integrated Prompt Library', () => {
   it('saves a new draft before removing its selected folder', async () => {
     data.folders = [{ id: 'work', name: 'Work' }];
     render(<PromptLibrary onViewSource={vi.fn()} />); await screen.findByRole('button', { name: 'Open Studio portrait' });
-    fireEvent.change(screen.getByLabelText('Browse prompt folder'), { target: { value: 'work' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Work', exact: true }));
     fireEvent.click(screen.getByRole('button', { name: 'New prompt' }));
     fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'New draft before deletion' } });
     vi.spyOn(window, 'confirm').mockReturnValue(true); fireEvent.click(screen.getByRole('button', { name: 'Delete folder' }));
@@ -949,29 +971,29 @@ describe('integrated Prompt Library', () => {
     const field = kind === 'prompt' ? 'Prompt' : 'Block text';
     render(<PromptLibrary onViewSource={vi.fn()} />); await screen.findByRole('button', { name: 'Open Studio portrait' });
     if (kind === 'block') fireEvent.click(screen.getByRole('button', { name: 'Blocks', exact: true }));
-    fireEvent.change(screen.getByLabelText('Browse prompt folder'), { target: { value: 'work' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Work', exact: true }));
     await editItem(title);
     fireEvent.change(screen.getByLabelText(field), { target: { value: 'Folder navigation draft' } });
-    fireEvent.change(screen.getByLabelText('Browse prompt folder'), { target: { value: 'other' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Other', exact: true }));
     const dialog = screen.getByRole('dialog', { name: 'Unsaved changes' });
     fireEvent.click(within(dialog).getByRole('button', { name: decision, exact: true }));
     if (decision === 'Cancel') {
-      expect((screen.getByLabelText('Browse prompt folder') as HTMLSelectElement).value).toBe('work');
+      expect(screen.getByRole('button', { name: 'Work', exact: true }).getAttribute('aria-pressed')).toBe('true');
       expect((screen.getByLabelText(field) as HTMLTextAreaElement).value).toBe('Folder navigation draft');
       expect(getDraft()?.draft).toBeTruthy();
     } else {
-      await waitFor(() => expect((screen.getByLabelText('Browse prompt folder') as HTMLSelectElement).value).toBe('other'));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Other', exact: true }).getAttribute('aria-pressed')).toBe('true'));
       expect(screen.queryByRole('region', { name: 'Prompt editor' })).toBeNull();
       expect(useSavedPromptStore.getState().selectedPromptId).toBeNull();
       expect(getDraft()).toBeNull();
       expect(savedText()).toBe(decision === 'Save' ? 'Folder navigation draft' : original);
-      fireEvent.change(screen.getByLabelText('Browse prompt folder'), { target: { value: 'work' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Work', exact: true }));
       expect(screen.queryByRole('dialog', { name: 'Unsaved changes' })).toBeNull();
       await editItem(title);
       expect((screen.getByLabelText(field) as HTMLTextAreaElement).value).toBe(decision === 'Save' ? 'Folder navigation draft' : original);
       fireEvent.change(screen.getByLabelText(field), { target: { value: 'Fresh edits after navigation' } });
     }
-    fireEvent.change(screen.getByLabelText('Browse prompt folder'), { target: { value: 'other' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Other', exact: true }));
     expect(screen.getByRole('dialog', { name: 'Unsaved changes' })).toBeTruthy();
     expect(mocks.mutate.mock.calls.map(([command]) => command.action)).toEqual(decision === 'Save' ? ['update'] : []);
   });
@@ -979,10 +1001,10 @@ describe('integrated Prompt Library', () => {
     data.folders = [{ id: 'work', name: 'Work' }, { id: 'other', name: 'Other' }];
     const first = render(<PromptLibrary onViewSource={vi.fn()} />); await screen.findByRole('button', { name: 'Open Studio portrait' });
     if (kind === 'block') fireEvent.click(screen.getByRole('button', { name: 'Blocks', exact: true }));
-    fireEvent.change(screen.getByLabelText('Browse prompt folder'), { target: { value: 'work' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Work', exact: true }));
     fireEvent.click(screen.getByRole('button', { name: `New ${kind}` }));
     fireEvent.change(screen.getByLabelText(kind === 'prompt' ? 'Prompt' : 'Block text'), { target: { value: 'Unsaved item to discard' } });
-    fireEvent.change(screen.getByLabelText('Browse prompt folder'), { target: { value: 'other' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Other', exact: true }));
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Unsaved changes' })).getByRole('button', { name: 'Discard', exact: true }));
     expect(screen.queryByRole('region', { name: 'Prompt editor' })).toBeNull(); expect(getDraft()).toBeNull();
     expect(mocks.mutate).not.toHaveBeenCalled();

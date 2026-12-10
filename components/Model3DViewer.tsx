@@ -4,7 +4,7 @@ import { useSettingsStore } from '../store/useSettingsStore';
 import { positionModel3DLight } from '../services/model3DLighting';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Camera, Download, Grid3X3, Image as ImageIcon, Maximize2, Palette, RotateCcw, Sun, X } from 'lucide-react';
-import { captureModel3DCamera, applyModel3DCamera, sameModel3DCamera, type Model3DCameraState } from '../services/model3DCamera';
+import { captureModel3DCamera, applyModel3DCamera, frameModel3D, sameModel3DCamera, type Model3DCameraState } from '../services/model3DCamera';
 import type { IndexedImage } from '../types';
 import { getElectronBoardId, getRelativeImagePath, mediaSourceCache } from '../services/mediaSourceCache';
 import { hasCompactedRuntimeMetadata, hydrateImageRawMetadata } from '../services/rawMetadataHydration';
@@ -455,24 +455,18 @@ const Model3DViewer: React.FC<Model3DViewerProps> = ({
     });
   }, []);
 
-  const fitCamera = useCallback(() => {
+  const fitCamera = useCallback((reset = false) => {
     const runtime = runtimeRef.current;
     if (!runtime) return;
     const { THREE, model, controls } = runtime;
     const box = new THREE.Box3().setFromObject(model);
     if (box.isEmpty()) return;
-    const sphere = box.getBoundingSphere(new THREE.Sphere());
-    const radius = Math.max(sphere.radius, 0.01);
-    runtime.perspective.position.copy(sphere.center).add(new THREE.Vector3(radius * 1.7, radius * 1.25, radius * 1.7));
-    runtime.perspective.near = Math.max(radius / 1000, 0.001);
-    runtime.perspective.far = radius * 1000;
-    runtime.perspective.updateProjectionMatrix();
-    runtime.orthographic.position.copy(runtime.perspective.position);
-    runtime.orthographic.near = runtime.perspective.near;
-    runtime.orthographic.far = runtime.perspective.far;
-    runtime.orthographic.zoom = 1 / radius;
-    runtime.orthographic.updateProjectionMatrix();
-    controls.target.copy(sphere.center);
+    frameModel3D(runtime.activeCamera, box, controls.target, reset);
+    if (reset) {
+      const otherCamera = runtime.activeCamera === runtime.perspective ? runtime.orthographic : runtime.perspective;
+      frameModel3D(otherCamera, box, controls.target, true);
+    }
+    box.getCenter(controls.target);
     controls.update();
   }, []);
 
@@ -710,7 +704,7 @@ const Model3DViewer: React.FC<Model3DViewerProps> = ({
         runtime.resizeObserver = new ResizeObserver(resize);
         runtime.resizeObserver.observe(container);
         resize();
-        fitCamera();
+        fitCamera(true);
         const changed = () => publishCamera();
         runtime.createControls = camera => {
           const next = new OrbitControls(camera, renderer.domElement);
@@ -924,11 +918,8 @@ const Model3DViewer: React.FC<Model3DViewerProps> = ({
           <label className={controlButton} title={t('imageViewer.model3d.light', { value: preferences.lightIntensity.toFixed(1) })}>
             <Sun size={14} /><input type="range" aria-label={t('imageViewer.model3d.light', { value: preferences.lightIntensity.toFixed(1) })} min="0" max="8" step="0.1" value={preferences.lightIntensity} onChange={(event) => updatePreference('lightIntensity', Number(event.target.value))} className="w-20" />
           </label>
-          {onUseCamera && <button type="button" className={controlButton} onClick={() => {
-            if (runtimeRef.current) onUseCamera(captureModel3DCamera(runtimeRef.current));
-          }}><Camera size={14} />{t('canvasFeedback.useThumbnailView')}</button>}
-          <button type="button" className={controlButton} onClick={fitCamera} title={t('imageViewer.model3d.fitModel')}><Maximize2 size={14} /> {t('settings.viewer.fit')}</button>
-          <button type="button" className={controlButton} onClick={fitCamera} aria-label={t('imageViewer.model3d.resetCamera')} title={t('imageViewer.model3d.resetCamera')}><RotateCcw size={14} /></button>
+          <button type="button" className={controlButton} onClick={() => fitCamera()} title={t('imageViewer.model3d.fitModel')}><Maximize2 size={14} /> {t('settings.viewer.fit')}</button>
+          <button type="button" className={controlButton} onClick={() => fitCamera(true)} aria-label={t('imageViewer.model3d.resetCamera')} title={t('imageViewer.model3d.resetCamera')}><RotateCcw size={14} /></button>
           <label className={controlButton} title={t('imageViewer.model3d.formatWarning')}>
             <Download size={14} />
             <select aria-label={t('imageViewer.model3d.exportDialog')} disabled={exporting} defaultValue="" onChange={(event) => { const value = event.target.value as 'glb' | 'obj' | 'stl' | 'fbx'; if (value) void exportModel(value); event.target.value = ''; }} className="rounded bg-gray-950 text-gray-100 outline-none [color-scheme:dark]">
@@ -971,6 +962,11 @@ const Model3DViewer: React.FC<Model3DViewerProps> = ({
         </div>
       )}
       </div>
+      {onUseCamera && <footer className="z-30 flex shrink-0 justify-end border-t border-gray-800 bg-gray-950 px-4 py-2">
+        <button type="button" disabled={loading || Boolean(error)} className={controlButton + ' border-accent/40 bg-accent/20 px-4 font-semibold disabled:opacity-40'} onClick={() => {
+          if (runtimeRef.current) onUseCamera(captureModel3DCamera(runtimeRef.current));
+        }}><Camera size={14} />{t('canvasFeedback.useThumbnailView')}</button>
+      </footer>}
     </div>
   );
 };

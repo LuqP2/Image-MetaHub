@@ -2,6 +2,7 @@ import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import PromptFolders from '../components/promptLibrary/PromptFolders';
+import { folderDragType, promptDragType } from '../components/promptLibrary/organizationDrag';
 import { applyMutation } from '../services/promptLibrary/core.mjs';
 import type { PromptLibraryMutation, PromptLibrarySnapshot } from '../types';
 
@@ -49,4 +50,27 @@ describe('Prompt folder rename target', () => {
     expect(state.mutate).toHaveBeenCalledWith({ action: 'folder-create', name: 'New folder C' });
     expect(state.snapshot.folders!.map(folder => folder.name)).toEqual(['Folder A', 'Folder B', 'New folder C']);
   });
+});
+
+it('keeps the two fixed tabs and accepts keyboard reorder and prompt drops on folder tabs', () => {
+  const onReorder = vi.fn();
+  const onMovePrompt = vi.fn();
+  const onChange = vi.fn();
+  render(<PromptFolders folders={[{ id: 'b', name: 'Beta' }, { id: 'a', name: 'Alpha' }]}
+    value="all" onChange={onChange} onMutate={vi.fn()} onRemove={vi.fn()} removing={false}
+    onMovePrompt={onMovePrompt} onReorder={onReorder} />);
+  const alpha = screen.getByRole('button', { name: 'Alpha' });
+  fireEvent.click(alpha);
+  expect(onChange).toHaveBeenCalledWith('a');
+  fireEvent.keyDown(alpha, { altKey: true, key: 'ArrowLeft' });
+  expect(onReorder).not.toHaveBeenCalled();
+  fireEvent.keyDown(alpha, { altKey: true, key: 'ArrowRight' });
+  expect(onReorder).toHaveBeenCalledWith('a', 'b', true);
+
+  fireEvent.drop(alpha, { dataTransfer: { getData: (type: string) => type === promptDragType ? 'prompt-1' : '' } });
+  expect(onMovePrompt).toHaveBeenCalledWith('prompt-1', 'a');
+  const drop = new MouseEvent('drop', { bubbles: true, clientX: 10 });
+  Object.defineProperty(drop, 'dataTransfer', { value: { getData: (type: string) => type === folderDragType ? 'b' : '' } });
+  fireEvent(alpha, drop);
+  expect(onReorder).toHaveBeenLastCalledWith('b', 'a', true);
 });

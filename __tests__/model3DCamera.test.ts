@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { captureModel3DCamera, applyModel3DCamera, sameModel3DCamera, relativeModel3DCamera } from '../services/model3DCamera';
+import { captureModel3DCamera, applyModel3DCamera, frameModel3D, sameModel3DCamera, relativeModel3DCamera } from '../services/model3DCamera';
 function runtime(size: number, offset: number) {
   const model = new THREE.Mesh(new THREE.BoxGeometry(size,size,size)); model.position.x = offset; model.updateMatrixWorld(true);
   const perspective = new THREE.PerspectiveCamera(35,1,.001,10000);
@@ -28,4 +28,27 @@ it('preserves an independently aligned follower when orbit, pan and zoom are lin
   const panned = relativeModel3DCamera(before, { ...before, position: [1,0,4], target: [1,0,0], zoom: 2 }, follower);
   expect(panned.target[2]).toBeCloseTo(-1);
   expect(panned.zoom).toBe(2);
+});
+
+it.each([0.45, 2.1])('fits an off-center model in both projections at aspect %s', aspect => {
+  const box = new THREE.Box3(new THREE.Vector3(14, -12, 3), new THREE.Vector3(28, 15, 17));
+  const target = new THREE.Vector3(4, 5, 6);
+  const expectedDirection = new THREE.Vector3(-1, 1, 2).normalize();
+  const center = box.getCenter(new THREE.Vector3());
+  for (const camera of [
+    new THREE.PerspectiveCamera(32, aspect),
+    new THREE.OrthographicCamera(-aspect, aspect, 1, -1),
+  ]) {
+    camera.position.copy(target).add(expectedDirection);
+    frameModel3D(camera, box, target);
+    expect(camera.position.clone().sub(center).normalize().distanceTo(expectedDirection)).toBeLessThan(1e-6);
+    camera.updateMatrixWorld();
+    for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {
+      const point = new THREE.Vector3(x, y, z).project(camera);
+      expect(Math.max(Math.abs(point.x), Math.abs(point.y), Math.abs(point.z))).toBeLessThan(1);
+    }
+    frameModel3D(camera, box, center, true);
+    const resetDirection = new THREE.Vector3(1.7, 1.25, 1.7).normalize();
+    expect(camera.position.clone().sub(center).normalize().distanceTo(resetDirection)).toBeLessThan(1e-6);
+  }
 });

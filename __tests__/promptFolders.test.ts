@@ -3,7 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { installFakeIndexedDb } from './helpers/fakeIndexedDb';
 import { describe, expect, it } from 'vitest';
-import { applyMutation, emptyEditor } from '../services/promptLibrary/core.mjs';
+import { applyMutation, compareFolderOrder, comparePromptOrder, emptyEditor } from '../services/promptLibrary/core.mjs';
+import type { PromptLibraryMutation } from '../types';
 import { exportJson, parseImport } from '../services/promptLibrary/importExport';
 import { AssetProvenanceRepository } from '../electron/provenanceRepository.mjs';
 import { browserPromptLibrary } from '../services/savedPromptStorage';
@@ -51,5 +52,50 @@ describe('Prompt folders', () => {
     const snapshot = await browserPromptLibrary();
     expect(snapshot.folders).toEqual(result.folders);
     expect(snapshot.blocks.find(item => item.id === result.selectedId)?.editor.folderId).toBe(folder.selectedId);
+  });
+
+  const exerciseOrdering = async (
+    mutate: (command: PromptLibraryMutation) => ReturnType<typeof browserPromptLibrary>,
+  ) => {
+    const first = (await mutate({ action: 'folder-create', name: 'Alpha' })).selectedId!;
+    const second = (await mutate({ action: 'folder-create', name: 'Beta' })).selectedId!;
+    await mutate({ action: 'folder-reorder', id: second, anchorId: first, after: false });
+    const create = (positivePrompt: string, folderId: string) =>
+      mutate({ action: 'create', kind: 'prompt', item: { positivePrompt, editor: { ...emptyEditor(), folderId } } });
+    const train = (await create('train', first)).selectedId!;
+    const park = (await create('park', first)).selectedId!;
+    const cat = (await create('cat', second)).selectedId!;
+    await mutate({ action: 'prompt-reorder', id: train, anchorId: park, folderId: first, after: false });
+    await mutate({ action: 'bulk', kind: 'prompt', ids: [cat], folderId: first });
+    return { first, second };
+  };
+
+  it('migrates a v9 catalog and preserves manual order across a reopen', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'imh-folder-order-'));
+    const databasePath = path.join(directory, 'catalog.sqlite');
+    const repo = new AssetProvenanceRepository({ databasePath });
+    try {
+      repo.open({ targetSchemaVersion: 9 });
+      repo.close();
+      repo.open();
+      const { first, second } = await exerciseOrdering(async command => repo.mutatePromptLibrary(command));
+      repo.close();
+      repo.open();
+      const snapshot = repo.listPromptLibrary();
+      expect(snapshot.folders.sort(compareFolderOrder).map(folder => folder.id)).toEqual([second, first]);
+      expect(snapshot.prompts.sort(comparePromptOrder).map(prompt => prompt.positivePrompt)).toEqual(['train', 'park', 'cat']);
+      expect(snapshot.prompts.every(prompt => prompt.editor?.folderId === first)).toBe(true);
+    } finally {
+      repo.close();
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('persists folder and prompt order in IndexedDB', async () => {
+    installFakeIndexedDb({ completionAtTaskEnd: true });
+    const { first, second } = await exerciseOrdering(browserPromptLibrary);
+    const snapshot = await browserPromptLibrary();
+    expect(snapshot.folders!.sort(compareFolderOrder).map(folder => folder.id)).toEqual([second, first]);
+    expect(snapshot.prompts.sort(comparePromptOrder).map(prompt => prompt.positivePrompt)).toEqual(['train', 'park', 'cat']);
   });
 });
