@@ -26,6 +26,9 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+        env:
+          # The CI job can use the bundled CPU runtime without downloading CUDA binaries.
+          ONNXRUNTIME_NODE_INSTALL: skip
 
       - name: Validate translation catalogs
         run: node scripts/check-i18n.mjs "$CATALOG_BASE"

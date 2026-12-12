@@ -3587,11 +3587,8 @@ export default function App() {
     const relatedImageIds = [resolvedLineage?.sourceImageId, ...derivedIds].filter(
       (imageId): imageId is string => Boolean(imageId)
     );
-    const imagesById = new Map(
-      [...imageState.images, ...imageState.filteredImages].map((candidate) => [candidate.id, candidate])
-    );
     const lineageImages = relatedImageIds
-      .map((imageId) => imagesById.get(imageId))
+      .map(getImageByIdFromStore)
       .filter((candidate): candidate is IndexedImage => Boolean(candidate))
       .map(toImageModalImageDTO);
     return {
@@ -3622,7 +3619,7 @@ export default function App() {
         images: lineageImages,
       },
     };
-  }, [lineageLastBuiltAt, progress, selectedImages, textureMapIndex, viewerLicenseSyncToken, viewerSettingsSyncToken]);
+  }, [getImageByIdFromStore, lineageLastBuiltAt, progress, selectedImages, textureMapIndex, viewerLicenseSyncToken, viewerSettingsSyncToken]);
 
   useEffect(() => {
     const api = window.electronAPI;
