@@ -18,6 +18,8 @@ const loadHandling = opening.slice(opening.indexOf("  try {\n    traceViewerLife
 describe('detached viewer closing during native load', () => {
   it.each(['close', 'load failure'])('preserves %s through the production load rejection', async (cause) => {
     const coordinate = createViewerOpenCoordinator();
+    const flush = vi.fn();
+    const capture = vi.fn();
     let nativeWindow: EventEmitter & { __viewerReadiness: ReturnType<typeof createViewerReadiness> };
     let rejectLoad!: (reason: Error) => void;
     let started!: () => void;
@@ -38,6 +40,7 @@ describe('detached viewer closing during native load', () => {
         viewerLoadTarget: { method: 'file', filePath: '/synthetic/index.html', options: {} },
         isDev: true, sessionId: 'a', traceViewerLifecycle: vi.fn(),
         getViewerLoadErrorDetails: () => ({}),
+        detachedViewerPlacement: { flush }, queueDetachedViewerStatePersist: capture,
         detachedImageViewerWindows: new Map([['a', nativeWindow]]),
         detachedImageViewerSnapshots: new Map(),
       });
@@ -53,6 +56,8 @@ describe('detached viewer closing during native load', () => {
       expect(await result).toEqual({ success: false, cancelled: true });
       expect(attempts).toHaveBeenCalledTimes(1);
       expect(retry).not.toHaveBeenCalled();
+      expect(capture).toHaveBeenCalledWith(nativeWindow!);
+      expect(flush).toHaveBeenCalledOnce();
     } else {
       expect(await result).toEqual({ success: true });
       expect(attempts).toHaveBeenCalledTimes(2);

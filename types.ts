@@ -1703,6 +1703,11 @@ export interface ComparisonPaneProps {
   onCameraChange?: (state: import('./services/model3DCamera').Model3DCameraState, interacted: boolean) => void;
   onGenerate?: (request: import('./services/comparisonContracts').ComparisonGenerateRequest) => Promise<void>;
   onVideoElementChange?: (imageId: string, element: HTMLVideoElement | null) => void;
+  onVideoSelect?: (imageId: string) => void;
+  onVideoUnavailable?: () => void;
+  videoTransport?: import('./hooks/useVideoScrub').VideoTransport;
+  videoPlaying?: boolean;
+  videoSelected?: boolean;
   image: IndexedImage;
   directoryPath: string;
   syncEnabled: boolean;

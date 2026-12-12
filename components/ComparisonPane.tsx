@@ -2,12 +2,13 @@ import { useTranslation } from '../i18n/useTranslation';
 import Model3DViewer from './Model3DViewer';
 import ExrViewer from './ExrViewer';
 import { isExrFileName, isModel3DFileName, isVideoFileName } from '../utils/mediaTypes.js';
-import React, { useCallback, useState, FC } from 'react';
+import React, { useCallback, useEffect, useState, FC } from 'react';
 import { TransformWrapper, TransformComponent } from 'react-zoom-pan-pinch';
 import { ZoomIn, ZoomOut, RotateCcw, AlertCircle, Sparkles, X } from 'lucide-react';
 import { ComparisonPaneProps, BaseMetadata } from '../types';
 import { useGenerateWithA1111 } from '../hooks/useGenerateWithA1111';
 import { A1111GenerateModal, type GenerationParams as A1111GenerationParams } from './A1111GenerateModal';
+import { InlineVideoPlayer } from './VideoControls';
 import useComparisonImageSource from '../hooks/useComparisonImageSource';
 import { useComparisonZoom } from '../hooks/useComparisonZoom';
 
@@ -15,6 +16,11 @@ const ComparisonPane: FC<ComparisonPaneProps> = ({
   image,
   onGenerate,
   onVideoElementChange,
+  onVideoSelect,
+  onVideoUnavailable,
+  videoTransport,
+  videoPlaying,
+  videoSelected,
   externalCamera,
   onCameraChange,
   directoryPath,
@@ -36,13 +42,16 @@ const ComparisonPane: FC<ComparisonPaneProps> = ({
   }, [image.id, onVideoElementChange]);
   const [failedVideoUrl, setFailedVideoUrl] = useState<string | null>(null);
   const { imageUrl, loadError } = useComparisonImageSource(image, directoryPath, isExr || isModel3D);
+  const playbackFailed = isVideo && Boolean(loadError || (imageUrl && imageUrl === failedVideoUrl));
+  useEffect(() => {
+    if (playbackFailed) onVideoUnavailable?.();
+  }, [playbackFailed, onVideoUnavailable]);
   const { transformRef, applyExternalZoom, isApplyingExternalZoom } =
     useComparisonZoom(externalZoom, 0.5, !isExr && !isModel3D && !isVideo && !loadError);
 
   if (isModel3D) return <div className={`relative min-h-0 ${className ?? ''}`} onMouseEnter={() => onHoverChange?.(true)} onMouseLeave={() => onHoverChange?.(false)}><Model3DViewer image={image} directoryPath={directoryPath} externalCamera={externalCamera} onCameraChange={onCameraChange} className="h-full" />{onRemove && <button aria-label={t('comparisonPane.removeFile', { name: image.name })} className="absolute bottom-2 right-2 rounded bg-black/75 px-2 py-1 text-xs text-white" onClick={onRemove}>{t('comparisonPane.remove')}</button>}</div>;
   if (isExr) return <div className={`relative min-h-0 ${className ?? ''}`} onMouseEnter={() => onHoverChange?.(true)} onMouseLeave={() => onHoverChange?.(false)}><ExrViewer image={image} directoryPath={directoryPath} externalZoom={externalZoom} onZoomChange={onZoomChange} />{onRemove && <button className="absolute bottom-8 right-2 rounded bg-black/75 px-2 py-1 text-xs text-white" onClick={onRemove}>{t('comparisonPane.remove')}</button>}</div>;
   if (isVideo) {
-    const playbackFailed = Boolean(loadError || (imageUrl && imageUrl === failedVideoUrl));
     return (
       <div className={`relative flex min-h-0 flex-col bg-black ${className ?? ''}`}
         onMouseEnter={() => onHoverChange?.(true)} onMouseLeave={() => onHoverChange?.(false)}>
@@ -53,9 +62,12 @@ const ComparisonPane: FC<ComparisonPaneProps> = ({
             {loadError && <p className="text-sm text-gray-400">{loadError}</p>}
           </div>
         ) : imageUrl ? (
-          <video key={imageUrl} ref={registerVideoElement} src={imageUrl} controls playsInline preload="metadata" aria-label={image.name}
-            className="min-h-0 w-full flex-1 object-contain" onError={() => setFailedVideoUrl(imageUrl)}
-            onKeyDown={event => { if (event.key === ' ') event.stopPropagation(); }} />
+          <InlineVideoPlayer key={imageUrl} label={image.name} onElement={registerVideoElement}
+            onSelect={() => onVideoSelect?.(image.id)} transport={videoTransport} groupPlaying={videoPlaying} selected={videoSelected} videoProps={{
+              src: imageUrl,
+              className: 'min-h-0 w-full flex-1 object-contain',
+              onError: () => setFailedVideoUrl(imageUrl),
+            }} />
         ) : (
           <div className="flex flex-1 items-center justify-center">
             <div className="h-10 w-10 animate-spin rounded-full border-4 border-gray-700 border-t-blue-500" />
@@ -235,6 +247,11 @@ export default React.memo(ComparisonPane, (prev, next) => {
     prev.onRemove === next.onRemove &&
     prev.onGenerate === next.onGenerate &&
     prev.onVideoElementChange === next.onVideoElementChange &&
+    prev.onVideoSelect === next.onVideoSelect &&
+    prev.onVideoUnavailable === next.onVideoUnavailable &&
+    prev.videoTransport === next.videoTransport &&
+    prev.videoPlaying === next.videoPlaying &&
+    prev.videoSelected === next.videoSelected &&
     prev.externalCamera === next.externalCamera &&
     prev.onCameraChange === next.onCameraChange &&
     prev.externalZoom?.zoom === next.externalZoom?.zoom &&

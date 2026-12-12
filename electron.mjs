@@ -96,6 +96,7 @@ import { resolvePortableRuntime } from './utils/portableRuntime.mjs';
 import { buildDetachedViewerLoadTarget, buildDetachedViewerUrl } from './utils/detachedViewerUrl.mjs';
 import { getViewerLoadErrorDetails } from './utils/viewerLoadDiagnostics.mjs';
 import { createViewerOpenCoordinator, createViewerReadiness, createViewerFocusTracker, presentViewerWindow, openViewerWithRecovery } from './utils/viewerWindowLifecycle.mjs';
+import { applyViewerPlacement, createViewerPlacementPersistence, readViewerPlacement, resolveViewerPlacement, sameViewerPlacement } from './utils/viewerWindowPlacement.mjs';
 import {
   buildEmbeddingModelDownloadUrl,
   validateEmbeddingModelId,
@@ -1082,6 +1083,12 @@ function mergeSettingsUpdate(currentSettings, newSettings) {
     ...currentSettings,
     ...newSettings,
   };
+
+  if (currentSettings?.detachedImageViewerWindowState) {
+    nextSettings.detachedImageViewerWindowState = currentSettings.detachedImageViewerWindowState;
+  } else {
+    delete nextSettings.detachedImageViewerWindowState;
+  }
 
   // Trial extension records are owned by main and survive stale renderer writes.
   const currentLicense = currentSettings?.license;
@@ -2598,72 +2605,33 @@ function resolveInitialWindowState(settings) {
   };
 }
 
-function resolveDetachedImageViewerState(settings, sequence = 0) {
-  const saved = settings?.detachedImageViewerWindowState;
-  const mainBounds = mainWindow && !mainWindow.isDestroyed()
-    ? mainWindow.getBounds()
-    : screen.getPrimaryDisplay().bounds;
-  const displays = screen.getAllDisplays();
-  const savedDisplay = typeof saved?.displayId === 'number'
-    ? displays.find((display) => display.id === saved.displayId)
-    : null;
-  const matchedSavedDisplay = saved?.bounds ? screen.getDisplayMatching(saved.bounds) : null;
-  const targetDisplay = savedDisplay ?? matchedSavedDisplay ?? screen.getDisplayMatching(mainBounds);
-  const workArea = targetDisplay.workArea;
-  const margin = 20;
-  const defaultBounds = {
-    x: workArea.x + Math.round(workArea.width * 0.075),
-    y: workArea.y + Math.round(workArea.height * 0.075),
-    width: Math.max(MIN_WINDOW_WIDTH, Math.round(workArea.width * 0.85)),
-    height: Math.max(MIN_WINDOW_HEIGHT, Math.round(workArea.height * 0.85)),
-  };
-  const baseBounds = saved?.bounds ?? defaultBounds;
-  const offset = sequence * 28;
-  const width = Math.min(Math.max(MIN_WINDOW_WIDTH, baseBounds.width), Math.max(MIN_WINDOW_WIDTH, workArea.width - margin * 2));
-  const height = Math.min(Math.max(MIN_WINDOW_HEIGHT, baseBounds.height), Math.max(MIN_WINDOW_HEIGHT, workArea.height - margin * 2));
-  const x = Math.min(
-    Math.max(baseBounds.x + offset, workArea.x + margin),
-    workArea.x + workArea.width - width - margin,
-  );
-  const y = Math.min(
-    Math.max(baseBounds.y + offset, workArea.y + margin),
-    workArea.y + workArea.height - height - margin,
-  );
-  return { bounds: { x, y, width, height }, isMaximized: Boolean(saved?.isMaximized) };
+const detachedViewerPlacement = createViewerPlacementPersistence({
+  write: placement => queueSettingsUpdate(current => ({ ...current, detachedImageViewerWindowState: placement })),
+  onError: error => console.error('Failed to save detached viewer placement:', error),
+});
+
+function resolveDetachedImageViewerState(settings, slot) {
+  return resolveViewerPlacement({
+    screen,
+    saved: detachedViewerPlacement.latest ?? settings?.detachedImageViewerWindowState,
+    mainBounds: mainWindow && !mainWindow.isDestroyed() ? mainWindow.getBounds() : screen.getPrimaryDisplay().bounds,
+    slot,
+    minWidth: MIN_WINDOW_WIDTH,
+    minHeight: MIN_WINDOW_HEIGHT,
+  });
 }
 
-// One debounce timer per viewer window: a shared timer would let the most recent
-// window cancel another window's pending write and silently drop its geometry.
-// Keyed by window id rather than the window object: `closed` fires after the
-// native object is gone, when reading `viewerWindow.id` would throw.
-const persistDetachedViewerStateTimers = new Map();
-function cancelDetachedViewerStatePersist(windowId) {
-  const timer = persistDetachedViewerStateTimers.get(windowId);
-  if (timer) {
-    clearTimeout(timer);
-    persistDetachedViewerStateTimers.delete(windowId);
-  }
-}
 function queueDetachedViewerStatePersist(viewerWindow) {
-  if (!viewerWindow || viewerWindow.isDestroyed()) return;
-  const windowId = viewerWindow.id;
-  cancelDetachedViewerStatePersist(windowId);
-  persistDetachedViewerStateTimers.set(windowId, setTimeout(() => {
-    persistDetachedViewerStateTimers.delete(windowId);
-    if (viewerWindow.isDestroyed()) return;
-    const bounds = viewerWindow.isMaximized() || viewerWindow.isFullScreen()
-      ? viewerWindow.getNormalBounds()
-      : viewerWindow.getBounds();
-    const display = screen.getDisplayMatching(bounds);
-    queueSettingsUpdate((currentSettings) => ({
-      ...currentSettings,
-      detachedImageViewerWindowState: {
-        bounds,
-        displayId: display?.id ?? null,
-        isMaximized: viewerWindow.isMaximized(),
-      },
-    })).catch(() => {});
-  }, 200));
+  if (appIsQuitting || !viewerWindow.__imageViewerPlacement || !viewerWindow.__imageViewerSessionId) return;
+  const placement = readViewerPlacement(viewerWindow, screen);
+  if (!placement || sameViewerPlacement(viewerWindow.__imageViewerPlacement, placement)) return;
+  viewerWindow.__imageViewerPlacement = placement;
+  detachedViewerPlacement.capture(placement);
+}
+
+function presentDetachedViewer(viewerWindow, sessionId, initialState) {
+  presentViewerWindow(viewerWindow, { activate: viewerFocusTracker.shouldActivate(sessionId), maximized: initialState.isMaximized });
+  if (!viewerWindow.isDestroyed()) viewerWindow.__imageViewerPlacement = readViewerPlacement(viewerWindow, screen);
 }
 
 /**
@@ -2770,10 +2738,18 @@ async function openDetachedImageViewer(sessionId, snapshot, isCancelled, allowRe
     return { success: true, existing: true };
   }
 
+  const settings = detachedViewerPlacement.latest ? null : await readSettings();
+  if (isCancelled() || !mainWindow || mainWindow.isDestroyed()) return { success: false, cancelled: true };
+  const cascadeSlot = pickDetachedViewerCascadeSlot();
+  const initialState = resolveDetachedImageViewerState(settings, cascadeSlot);
+
   if (process.platform === 'darwin' && allowReuse) {
-    const reusable = Array.from(idleMacImageViewerWindows).find((window) => !window.isDestroyed());
+    const reusable = Array.from(idleMacImageViewerWindows).find(window => !window.isDestroyed() && !window.isFullScreen());
     if (reusable) {
       idleMacImageViewerWindows.delete(reusable);
+      reusable.__imageViewerCascadeSlot = cascadeSlot;
+      reusable.__imageViewerPlacement = null;
+      applyViewerPlacement(reusable, initialState);
       reusable.__imageViewerSessionId = sessionId;
       reusable.__imageViewerRebinding = true;
       reusable.webContents.setAudioMuted(true);
@@ -2788,7 +2764,7 @@ async function openDetachedImageViewer(sessionId, snapshot, isCancelled, allowRe
         onReady: () => {
           reusable.__imageViewerRebinding = false;
           reusable.webContents.setAudioMuted(false);
-          presentViewerWindow(reusable, { activate: viewerFocusTracker.shouldActivate(sessionId) });
+          presentDetachedViewer(reusable, sessionId, initialState);
         },
         onFailure: (result) => {
           if (result.cancelled) return;
@@ -2805,14 +2781,10 @@ async function openDetachedImageViewer(sessionId, snapshot, isCancelled, allowRe
     }
   }
 
-  const settings = await readSettings();
-  if (isCancelled()) return { success: false, cancelled: true };
-  const cascadeSlot = pickDetachedViewerCascadeSlot();
-  const initialState = resolveDetachedImageViewerState(settings, cascadeSlot);
   const viewerWindow = new BrowserWindow({
     ...initialState.bounds,
-    minWidth: MIN_WINDOW_WIDTH,
-    minHeight: MIN_WINDOW_HEIGHT,
+    minWidth: initialState.minimumSize.width,
+    minHeight: initialState.minimumSize.height,
     modal: false,
     alwaysOnTop: false,
     skipTaskbar: false,
@@ -2832,7 +2804,6 @@ async function openDetachedImageViewer(sessionId, snapshot, isCancelled, allowRe
   viewerWindow.__imageViewerCascadeSlot = cascadeSlot;
   viewerWindow.__imageViewerSessionId = sessionId;
   traceViewerLifecycle(viewerWindow, 'create');
-  const viewerWindowId = viewerWindow.id;
   if (sessionId === PACKAGED_DETACHED_VIEWER_SMOKE_SESSION_ID) {
     viewerWindow.once('show', () => {
       packagedDetachedViewerSmokeReadyResolver?.();
@@ -2862,7 +2833,7 @@ async function openDetachedImageViewer(sessionId, snapshot, isCancelled, allowRe
       viewerWindow.showInactive();
     },
     onReady: () => {
-      presentViewerWindow(viewerWindow, { activate: viewerFocusTracker.shouldActivate(sessionId), maximized: initialState.isMaximized });
+      presentDetachedViewer(viewerWindow, sessionId, initialState);
     },
     onFailure: (result) => {
       if (result.cancelled || viewerWindow.isDestroyed()) return;
@@ -2906,8 +2877,14 @@ async function openDetachedImageViewer(sessionId, snapshot, isCancelled, allowRe
   });
   viewerWindow.on('minimize', () => sendDetachedViewerEvent(viewerWindow.__imageViewerSessionId, 'minimize'));
   viewerWindow.on('restore', () => sendDetachedViewerEvent(viewerWindow.__imageViewerSessionId, 'restore'));
-  viewerWindow.on('maximize', () => sendDetachedViewerEvent(viewerWindow.__imageViewerSessionId, 'maximize'));
-  viewerWindow.on('unmaximize', () => sendDetachedViewerEvent(viewerWindow.__imageViewerSessionId, 'unmaximize'));
+  viewerWindow.on('maximize', () => {
+    queueDetachedViewerStatePersist(viewerWindow);
+    sendDetachedViewerEvent(viewerWindow.__imageViewerSessionId, 'maximize');
+  });
+  viewerWindow.on('unmaximize', () => {
+    queueDetachedViewerStatePersist(viewerWindow);
+    sendDetachedViewerEvent(viewerWindow.__imageViewerSessionId, 'unmaximize');
+  });
   viewerWindow.on('enter-full-screen', () => {
     if (!viewerWindow.isDestroyed()) viewerWindow.webContents.send('fullscreen-changed', { isFullscreen: true });
   });
@@ -2928,12 +2905,15 @@ async function openDetachedImageViewer(sessionId, snapshot, isCancelled, allowRe
     if (!viewerWindow.isDestroyed()) viewerWindow.destroy();
   });
   viewerWindow.on('close', (event) => {
+    queueDetachedViewerStatePersist(viewerWindow);
+    void detachedViewerPlacement.flush();
+    viewerWindow.__imageViewerPlacement = null;
     coordinateViewerOpen.cancel(viewerWindow.__imageViewerSessionId);
     viewerWindow.__viewerReadiness.cancel();
     // Closing the active viewer returns to the library, not another viewer.
     // Otherwise the OS's automatic focus transfer looks like a user selection.
     if (viewerWindow.isFocused() && mainWindow && !mainWindow.isDestroyed()) viewerFocusTracker.focusMain(mainWindow);
-    if (process.platform !== 'darwin' || viewerWindow.__destroyImageViewer) return;
+    if (process.platform !== 'darwin' || viewerWindow.__destroyImageViewer || appIsQuitting) return;
     const activeSessionId = viewerWindow.__imageViewerSessionId;
     if (!activeSessionId) return;
     event.preventDefault();
@@ -2958,7 +2938,7 @@ async function openDetachedImageViewer(sessionId, snapshot, isCancelled, allowRe
   });
   viewerWindow.on('closed', () => {
     viewerWindow.__viewerReadiness.cancel();
-    cancelDetachedViewerStatePersist(viewerWindowId);
+    void detachedViewerPlacement.flush();
     idleMacImageViewerWindows.delete(viewerWindow);
     const activeSessionId = viewerWindow.__imageViewerSessionId;
     if (activeSessionId) {
@@ -3354,6 +3334,8 @@ function closeModelInspector() {
 }
 
 function closeAllDetachedImageViewers() {
+  for (const viewerWindow of detachedImageViewerWindows.values()) queueDetachedViewerStatePersist(viewerWindow);
+  void detachedViewerPlacement.flush();
   for (const viewerWindow of new Set([...detachedImageViewerWindows.values(), ...idleMacImageViewerWindows])) {
     viewerWindow.__destroyImageViewer = true;
     if (!viewerWindow.isDestroyed()) viewerWindow.destroy();
@@ -9298,9 +9280,36 @@ app.on('window-all-closed', () => {
   }
 });
 
+let flushingViewerPlacementForQuit = false;
+let resumingQuitAfterViewerPlacement = false;
+
+async function flushViewerPlacementForQuit() {
+  let placement;
+  do {
+    placement = detachedViewerPlacement.latest;
+    await detachedViewerPlacement.flush();
+  } while (placement !== detachedViewerPlacement.latest);
+}
+
 app.on('before-quit', event => {
   if (boardPersistence?.isBusy()) boardCloseCoordinator.markDirty(true);
   if (boardCloseCoordinator.beforeClose(event, () => app.quit())) return;
+  for (const viewerWindow of detachedImageViewerWindows.values()) queueDetachedViewerStatePersist(viewerWindow);
+  if (flushingViewerPlacementForQuit) {
+    event.preventDefault();
+    return;
+  }
+  if (!resumingQuitAfterViewerPlacement && detachedViewerPlacement.pending) {
+    event.preventDefault();
+    flushingViewerPlacementForQuit = true;
+    void flushViewerPlacementForQuit().finally(() => {
+      flushingViewerPlacementForQuit = false;
+      resumingQuitAfterViewerPlacement = true;
+      app.quit();
+    });
+    return;
+  }
+  resumingQuitAfterViewerPlacement = false;
   appIsQuitting = true;
   disposeMainWindowRecovery?.();
   // Stop all file watchers before quitting
