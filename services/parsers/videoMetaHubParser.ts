@@ -1,4 +1,5 @@
-import { type BaseMetadata } from '../../types';
+import { hasUsableComfyGraphMetadata, type BaseMetadata, type VideoMetadata } from '../../types';
+import { resolvePromptFromGraph } from './comfyUIParser';
 
 type MetaHubVideoPayload = Record<string, any>;
 
@@ -95,10 +96,19 @@ export const parseVideoMetaHubMetadata = (rawData: unknown): BaseMetadata | null
   const width = normalizeNumber(video.width ?? payload.width, 0);
   const height = normalizeNumber(video.height ?? payload.height, 0);
   const userTags = parseUserTags(payload.imh_pro?.user_tags);
+  const data = typeof rawData === 'object' ? rawData as VideoMetadata : null;
+  const promptGraph = data?.prompt ?? payload.prompt_api ?? (typeof payload.prompt === 'object' ? payload.prompt : undefined);
+  const workflow = data?.workflow ?? payload.workflow;
+  const positive = typeof payload.prompt === 'string' ? payload.prompt : '';
+  const negative = typeof payload.negativePrompt === 'string' ? payload.negativePrompt : '';
+  const recovered = (!positive.trim() || !negative.trim()) && hasUsableComfyGraphMetadata({ prompt: promptGraph, workflow })
+    ? resolvePromptFromGraph(typeof workflow === 'string' ? parseJsonSafe(workflow) : workflow,
+      typeof promptGraph === 'string' ? parseJsonSafe(promptGraph) : promptGraph)
+    : null;
 
   return {
-    prompt: payload.prompt || '',
-    negativePrompt: payload.negativePrompt || '',
+    prompt: positive.trim() ? positive : recovered?.prompt || '',
+    negativePrompt: negative.trim() ? negative : recovered?.negativePrompt || '',
     model: payload.model || '',
     models: payload.model ? [payload.model] : [],
     width,

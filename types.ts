@@ -887,6 +887,7 @@ export type SavedPromptSource =
     };
 
 export interface SavedPrompt {
+  sortOrder?: number;
   id: string;
   createdAt: number;
   sourceCreatedAt: number | null;
@@ -927,7 +928,7 @@ export interface PromptDocument {
   negativeSeparator: string;
   variables: PromptVariable[];
 }
-export interface PromptFolder { id: string; name: string }
+export interface PromptFolder { id: string; name: string; sortOrder?: number }
 export interface PromptEditorData {
   folderId?: string;
   version: 1;
@@ -957,6 +958,8 @@ export type PromptLibraryMutation =
   | { action: 'folder-create'; name: string }
   | { action: 'folder-rename'; id: string; name: string }
   | { action: 'folder-remove'; id: string }
+  | { action: 'folder-reorder'; id: string; anchorId: string; after: boolean }
+  | { action: 'prompt-reorder'; id: string; anchorId: string; folderId: string; after: boolean }
   | { action: 'import'; folders?: PromptFolder[]; prompts: Partial<SavedPrompt>[]; blocks: Partial<PromptBlock>[]; keepDuplicates: boolean };
 export interface PromptLibrarySnapshot { folders?: PromptFolder[]; prompts: SavedPrompt[]; blocks: PromptBlock[] }
 
@@ -1138,6 +1141,8 @@ export type ComfyUIMetadata = Omit<SharedComfyUIMetadata, 'normalizedMetadata'> 
 
 export interface VideoMetadata {
   videometahub_data?: any;
+  prompt?: Record<string, unknown>;
+  workflow?: Record<string, unknown>;
   description?: string;
   comment?: string;
   title?: string;

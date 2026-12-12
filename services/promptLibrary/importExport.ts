@@ -84,7 +84,7 @@ export function parseImport(text: string, format: 'json' | 'csv'): PromptLibrary
   });
   return { prompts, blocks: [] };
 }
-export function exportJson(snapshot: PromptLibrarySnapshot) { return JSON.stringify({ format: 'image-metahub-prompt-library', schemaVersion: 2, folders: snapshot.folders ?? [], prompts: snapshot.prompts.map(portableItem), blocks: snapshot.blocks.map(portableItem) }, null, 2); }
+export function exportJson(snapshot: PromptLibrarySnapshot) { return JSON.stringify({ format: 'image-metahub-prompt-library', schemaVersion: 2, folders: (snapshot.folders ?? []).map(({ id, name }) => ({ id, name })), prompts: snapshot.prompts.map(portableItem), blocks: snapshot.blocks.map(portableItem) }, null, 2); }
 export function exportCsv(prompts: SavedPrompt[], resolved: Map<string, {
   positivePrompt: string;
   negativePrompt: string;

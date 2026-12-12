@@ -3659,5 +3659,9 @@
   "canvasFeedback.arrowDirection": "箭頭方向",
   "canvasFeedback.editThumbnailView": "設定縮圖視角",
   "canvasFeedback.useThumbnailView": "使用此視角作為縮圖",
-  "canvasFeedback.resetThumbnailView": "重設縮圖視角"
+  "canvasFeedback.resetThumbnailView": "重設縮圖視角",
+  "promptLibrary.manualOrder": "手動排序",
+  "canvasFeedback.rotateArrow": "旋轉箭頭",
+  "canvasFeedback.calloutBase": "移動註解框指標的底部",
+  "canvasFeedback.calloutTip": "移動註解框指標的尖端"
 }

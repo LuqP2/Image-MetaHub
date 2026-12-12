@@ -322,7 +322,6 @@ async function readMediaMetadataFromElectron(
       comment: result.comment || '',
       title: result.title || '',
     };
-
     let metaHubData: Record<string, any> | null = null;
     if (result.comment) {
       try {
@@ -335,6 +334,19 @@ async function readMediaMetadataFromElectron(
     if (metaHubData) {
       rawMetadata.videometahub_data = metaHubData;
     }
+    const readGraph = (key: 'prompt' | 'workflow', candidates: unknown[]) => {
+      for (const candidate of candidates) {
+        const value = parseMaybeJson(candidate);
+        if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+        const graph = { [key]: value } as VideoMetadata;
+        if (hasUsableComfyGraphMetadata(graph)) return value as Record<string, unknown>;
+      }
+      return undefined;
+    };
+    const prompt = readGraph('prompt', [result.prompt, metaHubData?.prompt_api, metaHubData?.prompt]);
+    const workflow = readGraph('workflow', [result.workflow, metaHubData?.workflow]);
+    if (prompt) rawMetadata.prompt = prompt;
+    if (workflow) rawMetadata.workflow = workflow;
 
     return { rawMetadata, videoInfo: result.video || null, audioInfo: result.audio || null };
   } catch (error) {
@@ -1442,12 +1454,7 @@ export const buildNormalizedMetadataFromMetaHubChunk = async (
         typeof lora === 'string'
         || Boolean(lora && typeof lora === 'object' && typeof (lora as Record<string, unknown>).name === 'string')
       );
-      const needsGraphRecovery = hasPromptGraph && (
-        hasLegacyKrea2FalsePrompt
-        || !isNonBlankPromptText(payload.prompt)
-        || !embeddedLorasAreValid
-        || !explicitGenerationType
-      );
+      const needsGraphRecovery = hasPromptGraph;
 
       if (needsGraphRecovery) {
         recoveredMetadata = await parseComfyUIMetadataEnhanced({ imagemetahub_data: payload });
@@ -1455,7 +1462,7 @@ export const buildNormalizedMetadataFromMetaHubChunk = async (
         inferredLineage = recoveredMetadata.lineage as BaseMetadata['lineage'] | undefined;
       }
 
-      let prompt = isNonBlankPromptText(payload.prompt) ? payload.prompt : recoveredMetadata?.prompt || '';
+      let prompt = recoveredMetadata?.prompt ?? (isNonBlankPromptText(payload.prompt) ? payload.prompt : '');
       if (hasLegacyKrea2FalsePrompt) {
         const recoveredPrompt = recoveredMetadata?.prompt;
         prompt = isNonBlankPromptText(recoveredPrompt) ? recoveredPrompt : '';
@@ -1463,9 +1470,8 @@ export const buildNormalizedMetadataFromMetaHubChunk = async (
 
       return {
         prompt,
-        negativePrompt: isNonBlankPromptText(payload.negativePrompt)
-          ? payload.negativePrompt
-          : recoveredMetadata?.negativePrompt || '',
+        negativePrompt: recoveredMetadata?.negativePrompt
+          ?? (isNonBlankPromptText(payload.negativePrompt) ? payload.negativePrompt : ''),
         model: typeof payload.model === 'string' ? payload.model : '',
         models: typeof payload.model === 'string' && payload.model ? [payload.model] : [],
         width,
@@ -2006,8 +2012,8 @@ if (normalizedMetadata && isAudio) {
   normalizedMetadata.audio = normalizedMetadata.audio ?? audioInfo;
 }
 if (normalizedMetadata && isVideo) {
-  normalizedMetadata.width = normalizedMetadata.width || (videoInfo?.width ?? 0);
-  normalizedMetadata.height = normalizedMetadata.height || (videoInfo?.height ?? 0);
+  normalizedMetadata.width = videoInfo?.width || normalizedMetadata.width || 0;
+  normalizedMetadata.height = videoInfo?.height || normalizedMetadata.height || 0;
   normalizedMetadata.media_type = 'video';
   normalizedMetadata.video = normalizedMetadata.video ?? videoInfo;
   normalizedMetadata.audio = normalizedMetadata.audio ?? audioInfo;

@@ -1,4 +1,4 @@
-import { collectActiveNodeIds, resolveAll, resolveFacts } from './comfyui/traversalEngine';
+import { collectActiveNodeIds, resolve, resolveAll, resolveFacts } from './comfyui/traversalEngine';
 import { NodeRegistry } from './comfyui/nodeRegistry';
 import type { ParserNode, WorkflowFacts } from './comfyui/types';
 import type { GenerationType, ImageLineage, SourceImageReference } from '../../types';
@@ -769,19 +769,20 @@ function createNodeMap(workflow: any, prompt: any): Graph {
         }
     }
 
-    // If workflow has links, populate inputs for nodes without them (fallback for incomplete prompts)
+    // Workflow link rows contain a target slot. The actual input name lives on
+    // the target node; retain execution inputs when both carriers provide it.
     if (Array.isArray(workflow?.links)) {
+        const nodesById = new Map(workflowNodes.filter((node: any) => node?.id != null)
+            .map((node: any) => [String(node.id), node]));
         for (const link of workflow.links) {
-            if (!Array.isArray(link)) {
-                continue;
-            }
-            const [, sourceId, sourceSlot, targetId, targetSlot, , inputName] = link; // Adjust based on link format
-            if (sourceId === undefined || sourceId === null || targetId === undefined || targetId === null) {
-                continue;
-            }
-            const targetNode = graph[targetId.toString()];
-            if (targetNode && inputName) {
-                targetNode.inputs[inputName] = [sourceId.toString(), sourceSlot];
+            if (!Array.isArray(link)) continue;
+            const [, sourceId, sourceSlot, targetId, targetSlot, , legacyName] = link;
+            if (sourceId == null || targetId == null) continue;
+            const targetNode = graph[String(targetId)];
+            const targetWorkflowNode = nodesById.get(String(targetId)) as { inputs?: { name: string }[] } | undefined;
+            const inputName = targetWorkflowNode?.inputs?.[targetSlot]?.name ?? legacyName;
+            if (targetNode && typeof inputName === 'string' && !(inputName in targetNode.inputs)) {
+                targetNode.inputs[inputName] = [String(sourceId), sourceSlot];
             }
         }
     }
@@ -795,6 +796,25 @@ function createNodeMap(workflow: any, prompt: any): Graph {
  * Ignora nós silenciados (muted).
  */
 function findTerminalNode(graph: Graph): ParserNode | null {
+    const videoOutput = Object.values(graph).find(node => node.mode !== 2 && node.mode !== 4
+        && (node.class_type === 'SaveVideo' || node.class_type === 'SaveWEBM')
+        && getConnectionNodeId(node.inputs.video ?? node.inputs.images) !== null);
+    if (videoOutput) {
+        // The execution graph can contain unrelated samplers and SaveImage previews.
+        const outputId = getConnectionNodeId(videoOutput.inputs.video ?? videoOutput.inputs.images);
+        const source = outputId === null ? undefined : graph[outputId];
+        const sourceDefinition = source && NodeRegistry[source.class_type];
+        if (source && sourceDefinition?.category === 'IO' && sourceDefinition.roles.includes('SOURCE')
+            && sourceDefinition.param_mapping?.prompt) return source;
+        const imageId = source?.class_type === 'CreateVideo' ? getConnectionNodeId(source.inputs.images) : null;
+        const startNode = (imageId !== null && graph[imageId]) || videoOutput;
+        for (const id of collectActiveNodeIds({ startNode, graph })) {
+            const node = graph[id];
+            if (node.class_type?.includes('Sampler') && NodeRegistry[node.class_type]?.roles.includes('SINK')) return node;
+        }
+        return videoOutput;
+    }
+
     let terminalNode: ParserNode | null = null;
     let kSamplerNode: ParserNode | null = null;
     let fallbackSamplerNode: ParserNode | null = null;
@@ -1012,6 +1032,23 @@ export function resolveWorkflowFactsFromGraph(
  * Extract metadata from MetaHub Save Node chunk (imagemetahub_data)
  * This chunk contains pre-extracted metadata, eliminating the need for graph traversal
  */
+function resolveEmbeddedPrompt(
+  stored: unknown,
+  recovered: unknown,
+  param: 'prompt' | 'negativePrompt',
+  graph: Graph | null,
+): string {
+  const fallback = firstNonBlankString(recovered) || '';
+  const prompt = firstNonBlankString(stored);
+  if (!prompt) return fallback;
+  if (!fallback || prompt === fallback || !graph) return prompt;
+  const startNode = findTerminalNode(graph);
+  if (!startNode) return prompt;
+  const promptInstructions = new Set<string>();
+  resolve({ startNode, graph, param, promptInstructions });
+  return promptInstructions.has(prompt.trim()) ? fallback : prompt;
+}
+
 function extractFromMetaHubChunk(rawData: any): Record<string, any> | null {
   try {
     // Check if rawData is an object with imagemetahub_data field
@@ -1094,8 +1131,10 @@ function extractFromMetaHubChunk(rawData: any): Record<string, any> | null {
         return {
           prompt: hasLegacyKrea2FalsePrompt
             ? recoveredKrea2Prompt ?? ''
-            : firstNonBlankString(metahubData.prompt, graphMetadata.prompt) || '',
-          negativePrompt: firstNonBlankString(metahubData.negativePrompt, graphMetadata.negativePrompt) || '',
+            : resolveEmbeddedPrompt(metahubData.prompt, graphMetadata.prompt, 'prompt',
+              metahubData.metadata_sources?.prompt === 'manual_override' ? null : graph),
+          negativePrompt: resolveEmbeddedPrompt(metahubData.negativePrompt, graphMetadata.negativePrompt, 'negativePrompt',
+            metahubData.metadata_sources?.negativePrompt === 'manual_override' ? null : graph),
           seed,
           steps: firstNonNullish(metahubData.steps, graphMetadata.steps),
           cfg: firstNonNullish(metahubData.cfg, graphMetadata.cfg),

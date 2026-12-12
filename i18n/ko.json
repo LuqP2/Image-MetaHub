@@ -3659,5 +3659,9 @@
   "canvasFeedback.arrowDirection": "화살표 방향",
   "canvasFeedback.editThumbnailView": "썸네일 보기 설정",
   "canvasFeedback.useThumbnailView": "이 보기를 썸네일로 사용",
-  "canvasFeedback.resetThumbnailView": "썸네일 보기 초기화"
+  "canvasFeedback.resetThumbnailView": "썸네일 보기 초기화",
+  "promptLibrary.manualOrder": "수동 순서",
+  "canvasFeedback.rotateArrow": "화살표 회전",
+  "canvasFeedback.calloutBase": "말풍선 꼬리의 시작점 이동",
+  "canvasFeedback.calloutTip": "말풍선 꼬리의 끝점 이동"
 }

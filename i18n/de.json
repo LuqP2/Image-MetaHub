@@ -3659,5 +3659,9 @@
   "canvasFeedback.arrowDirection": "Pfeilrichtung",
   "canvasFeedback.editThumbnailView": "Miniaturansicht festlegen",
   "canvasFeedback.useThumbnailView": "Diese Ansicht als Miniatur verwenden",
-  "canvasFeedback.resetThumbnailView": "Miniaturansicht zurücksetzen"
+  "canvasFeedback.resetThumbnailView": "Miniaturansicht zurücksetzen",
+  "promptLibrary.manualOrder": "Manuelle Reihenfolge",
+  "canvasFeedback.rotateArrow": "Pfeil drehen",
+  "canvasFeedback.calloutBase": "Ansatz der Sprechblasenspitze verschieben",
+  "canvasFeedback.calloutTip": "Sprechblasenspitze verschieben"
 }

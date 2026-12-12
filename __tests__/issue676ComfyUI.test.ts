@@ -4,8 +4,8 @@ import { crc32 } from 'node:zlib';
 import { parsePNGMetadata } from '../services/fileIndexer';
 import { parseImageMetadata } from '../services/parsers/metadataParserFactory';
 import { parseAiImageMetadata } from '../packages/metadata-engine/src/browser';
-import { resolvePromptFromGraph } from '../services/parsers/comfyUIParser';
-import { resolvePromptFromGraph as resolveEnginePromptFromGraph } from '../packages/metadata-engine/src/parsers/comfyUIParser';
+import { parseComfyUIMetadataEnhanced, resolvePromptFromGraph } from '../services/parsers/comfyUIParser';
+import { parseComfyUIMetadataEnhanced as parseEngineComfyUI, resolvePromptFromGraph as resolveEnginePromptFromGraph } from '../packages/metadata-engine/src/parsers/comfyUIParser';
 
 type ExecutionGraph = Record<string, { class_type: string; inputs: Record<string, unknown> }>;
 const authoredPrompt = 'A paper boat in a blue pond';
@@ -91,3 +91,36 @@ it('recovers the submitted prompt from a native PNG with ordinary workflow and p
   expect(await parseImageMetadata((await parsePNGMetadata(png.buffer))!)).toMatchObject(expected);
   expect(await parseAiImageMetadata(new Blob([png]))).toMatchObject({ ok: true, normalized: expected });
 });
+
+describe.each([parseComfyUIMetadataEnhanced, parseEngineComfyUI])('embedded Krea2 Turbo and MOSS Image prompts', parse => {
+  it.each(['Krea2 Turbo', 'MOSS Image'])('recovers %s with enhancement enabled and disabled', async model => {
+    const instructions = model === 'Krea2 Turbo'
+      ? 'You are an expert prompt engineer for text-to-image models. Expand the input.'
+      : 'Describe the user scene with vivid colors.';
+    const positive = nodeForPrompt('CLIPTextEncode', { text: ['switch', 0] });
+    const graph = savedImage({
+      positive,
+      switch: nodeForPrompt('ComfySwitchNode', { switch: true, on_false: ['author', 0], on_true: ['enhancer', 0] }),
+      enhancer: nodeForPrompt('TextGenerateV2', {
+        prompt: [model === 'Krea2 Turbo' ? 'wrap' : 'author', 0], system_prompt: ['instructions', 0],
+      }),
+      wrap: nodeForPrompt('StringConcatenate', { string_a: ['instructions', 0], string_b: ['author', 0] }),
+      author: primitive(authoredPrompt),
+      instructions: primitive(instructions),
+      negative: nodeForPrompt('CLIPTextEncode', { text: 'Avoid sharp shadows' }),
+    }, 'positive');
+    graph.sample.inputs.negative = ['negative', 0];
+    const raw = { imagemetahub_data: { generator: 'ComfyUI', model, prompt: instructions, negativePrompt: '', prompt_api: graph } };
+    expect(await parse(raw)).toMatchObject({ prompt: authoredPrompt, negativePrompt: 'Avoid sharp shadows' });
+
+    raw.imagemetahub_data.prompt = '';
+    graph.switch.inputs.switch = false;
+    expect(await parse(raw)).toMatchObject({ prompt: authoredPrompt, negativePrompt: 'Avoid sharp shadows' });
+    raw.imagemetahub_data.prompt = 'An explicitly saved prompt';
+    expect(await parse(raw)).toMatchObject({ prompt: 'An explicitly saved prompt' });
+  });
+});
+
+function nodeForPrompt(class_type: string, inputs: Record<string, unknown>) {
+  return { class_type, inputs };
+}

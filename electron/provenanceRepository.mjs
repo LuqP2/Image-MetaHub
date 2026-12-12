@@ -11,7 +11,7 @@ import { StableIdentityUserDataRepository } from './stableIdentityUserDataReposi
 import { SavedPromptRepository } from './savedPromptRepository.mjs';
 
 export { PROVENANCE_DATABASE_NAME, PROVENANCE_DIRECTORY_NAME, resolveProvenanceCatalogPath };
-export const PROVENANCE_SCHEMA_VERSION = 9;
+export const PROVENANCE_SCHEMA_VERSION = 10;
 
 export const ASSET_STATES = Object.freeze(['active', 'missing', 'deleted']);
 export const LOCATION_STATES = Object.freeze(['present', 'missing', 'removed']);
@@ -330,6 +330,13 @@ function migrationEight(database) {
 function migrationNine(database) {
   database.exec('CREATE TABLE prompt_folders (id TEXT PRIMARY KEY, name TEXT NOT NULL) STRICT;');
 }
+
+function migrationTen(database) {
+  database.exec(`
+    ALTER TABLE prompt_folders ADD COLUMN sort_order INTEGER;
+    ALTER TABLE saved_prompts ADD COLUMN sort_order INTEGER;
+  `);
+}
 const MIGRATIONS = new Map([
   [1, migrationOne],
   [2, migrationTwo],
@@ -340,6 +347,7 @@ const MIGRATIONS = new Map([
   [7, migrationSeven],
   [8, migrationEight],
   [9, migrationNine],
+  [10, migrationTen],
 ]);
 
 function serializeAsset(row) {

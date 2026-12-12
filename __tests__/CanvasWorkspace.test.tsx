@@ -12,6 +12,18 @@ import { addAssets } from '../services/boards/operations';
 import { createBoardAssetReference } from '../services/boards/assetResolver';
 import { boardDirectory, boardImage } from './helpers/boardIntegrationFixtures';
 import { externalBoardReference, loadExternalBoardAsset } from '../services/boards/externalAssets';
+import type { Model3DCameraState } from '../services/model3DCamera';
+
+const thumbnailView: Model3DCameraState = {
+  projection: 'perspective', position: [3, 2, -4], target: [0.1, 0, 0], up: [0, 1, 0], zoom: 1, fov: 35,
+};
+vi.mock('../components/boards/BoardExternalViewer', () => ({
+  default: (props: { close: () => void; modelCamera?: Model3DCameraState; onUseModelCamera?: (camera: Model3DCameraState) => void }) =>
+    <div role="dialog"><output>{props.modelCamera?.position.join(',')}</output>
+      {props.onUseModelCamera && <button onClick={() => props.onUseModelCamera?.(thumbnailView)}>Apply test view</button>}
+      <button onClick={props.close}>Close test view</button>
+    </div>,
+}));
 
 vi.mock('../services/boards/externalAssets', async importOriginal => ({ ...await importOriginal<typeof import('../services/boards/externalAssets')>(), loadExternalBoardAsset: vi.fn() }));
 
@@ -25,6 +37,39 @@ vi.mock('../components/ComparisonMetadataPanel', () => ({ default: ({ image }) =
 beforeEach(() => { feature.canUseCanvas = true; feature.canUseComparison = true; feature.showProModal.mockClear(); useBoardStore.setState({ sessions: {}, activeBoardId: null, closing: false }); });
 afterEach(async () => { await act(async () => useBoardStore.getState().flushAll()); cleanup(); });
 describe('Canvas IMH integration', () => {
+  it.each(['library', 'external'])('applies and reopens a thumbnail view only on the selected %s card', async source => {
+    const image = boardImage('model.stl');
+    image.fileType = 'model/stl';
+    const reference = source === 'external'
+      ? externalBoardReference('/synthetic/model.stl')
+      : createBoardAssetReference(image, [boardDirectory]);
+    useImageStore.setState({ images: [image], directories: [boardDirectory] });
+    vi.mocked(loadExternalBoardAsset).mockResolvedValue({ status: 'resolved', image });
+    const asset = { name: 'model.stl', mediaType: 'model3d' as const, reference };
+    const board = addAssets(createBoardDocument(), [asset, asset], { x: 0, y: 0 });
+    const selected = board.objects[0].id;
+    useBoardStore.getState().adoptBoard(board);
+    useBoardStore.getState().setSelection(board.id, [selected]);
+    const objects = () => useBoardStore.getState().sessions[board.id].document.objects;
+    render(<CanvasWorkspace loading={false} onOpenImage={vi.fn()} onCompareImages={vi.fn()} />);
+    const edit = await screen.findByRole('button', { name: 'Set thumbnail view' });
+    fireEvent.click(edit);
+    fireEvent.click(screen.getByRole('button', { name: 'Close test view' }));
+    expect(objects()[0]).not.toHaveProperty('thumbnailCamera');
+    fireEvent.click(edit);
+    fireEvent.click(screen.getByRole('button', { name: 'Apply test view' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(objects()[0]).toMatchObject({ thumbnailCamera: thumbnailView });
+    expect(objects()[1]).not.toHaveProperty('thumbnailCamera');
+    fireEvent.click(edit);
+    expect(screen.getByText('3,2,-4')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Close test view' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reset thumbnail view' }));
+    expect(objects()[0]).not.toHaveProperty('thumbnailCamera');
+    act(() => useBoardStore.getState().undo(board.id));
+    expect(objects()[0]).toMatchObject({ thumbnailCamera: thumbnailView });
+  });
+
   it('distinguishes approval-required from missing and restores an external card via native file picker', async () => {
     const reference = externalBoardReference('/synthetic/restored.png');
     const board = addAssets(createBoardDocument(), [{ name: 'restored.png', mediaType: 'image', reference }], { x: 0, y: 0 });

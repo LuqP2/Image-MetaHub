@@ -1,4 +1,4 @@
-import type { PromptEditorData, PromptDocument, PromptVariable, PromptPart, PromptBlock, SavedPrompt, PromptLibraryMutation, PromptLibrarySnapshot } from '../../types';
+import type { PromptEditorData, PromptDocument, PromptVariable, PromptPart, PromptBlock, PromptFolder, SavedPrompt, PromptLibraryMutation, PromptLibrarySnapshot } from '../../types';
 export function emptyEditor(): PromptEditorData;
 export function normalizeEditor(value?: unknown): PromptEditorData;
 export function normalizeTags(value?: unknown): string[];
@@ -31,3 +31,5 @@ export function equivalentItem(kind: string, item: unknown): string;
 export function applyMutation(snapshot: PromptLibrarySnapshot, command: PromptLibraryMutation, uuid?: () => string, now?: () => number): PromptLibrarySnapshot & {
   selectedId?: string;
 };
+export function compareFolderOrder(a: PromptFolder, b: PromptFolder): number;
+export function comparePromptOrder(a: SavedPrompt, b: SavedPrompt): number;

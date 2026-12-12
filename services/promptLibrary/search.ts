@@ -1,4 +1,5 @@
 import type { PromptLibraryItem } from '../../types';
+import { comparePromptOrder } from './core.mjs';
 export const fold = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase();
 export const itemTitle = (item: PromptLibraryItem) => item.editor?.title || ('text' in item ? item.text : item.positivePrompt || item.negativePrompt).split('\n')[0].slice(0, 80);
 export const itemType = (item: PromptLibraryItem) => 'text' in item ? 'block' : item.editor?.document?.mode === 'template' ? 'template' : 'prompt';
@@ -12,7 +13,7 @@ export interface PromptLibraryFilters {
   dateField: 'saved' | 'updated' | 'source';
   from: string;
   to: string;
-  sort: 'saved' | 'updated' | 'source' | 'title';
+  sort: 'saved' | 'updated' | 'source' | 'title' | 'manual';
   descending: boolean;
 }
 export const emptyFilters: PromptLibraryFilters = { query: '', tags: [], models: [], type: '', favorite: false, category: '', dateField: 'saved', from: '', to: '', sort: 'saved', descending: true };
@@ -39,6 +40,7 @@ export function filterItems(items: PromptLibraryItem[], filters: PromptLibraryFi
       && (!filters.category || filters.category === item.editor?.category)
       && (start === null || (timestamp !== null && timestamp >= start)) && (end === null || (timestamp !== null && timestamp <= end));
   }).sort((a, b) => {
+    if (filters.sort === 'manual' && !('text' in a) && !('text' in b)) return comparePromptOrder(a, b);
     if(filters.sort === 'title')
       return (filters.descending ? -1 : 1) * itemTitle(a).localeCompare(itemTitle(b)) || a.id.localeCompare(b.id);
     const left = date(a, filters.sort);

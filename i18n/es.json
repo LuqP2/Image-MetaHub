@@ -3659,5 +3659,9 @@
   "canvasFeedback.arrowDirection": "Dirección de la flecha",
   "canvasFeedback.editThumbnailView": "Definir vista de miniatura",
   "canvasFeedback.useThumbnailView": "Usar esta vista como miniatura",
-  "canvasFeedback.resetThumbnailView": "Restablecer vista de miniatura"
+  "canvasFeedback.resetThumbnailView": "Restablecer vista de miniatura",
+  "promptLibrary.manualOrder": "Orden manual",
+  "canvasFeedback.rotateArrow": "Girar flecha",
+  "canvasFeedback.calloutBase": "Mover la base del puntero del cuadro de llamada",
+  "canvasFeedback.calloutTip": "Mover la punta del puntero del cuadro de llamada"
 }

@@ -148,6 +148,7 @@ export const portableItem = (item) => {
   const copy = structuredClone(item);
   delete copy.source;
   delete copy.textBasis;
+  delete copy.sortOrder;
   if(copy.editor)
     copy.editor.preview = copy.editor.preview === 'hidden' ? 'hidden' : null;
   return copy;
@@ -165,6 +166,21 @@ export function equivalentItem(kind, item) {
     }
   return JSON.stringify(prepared);
 }
+
+const byOrder = (a, b) => (a.sortOrder ?? Infinity) - (b.sortOrder ?? Infinity);
+export const compareFolderOrder = (a, b) => byOrder(a, b) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+export const comparePromptOrder = (a, b) => byOrder(a, b) || b.createdAt - a.createdAt || a.id.localeCompare(b.id);
+
+function reorder(items, command) {
+  const from = items.findIndex(item => item.id === command.id);
+  if (from < 0 || !items.some(item => item.id === command.anchorId)) throw new Error('promptLibrary.operationFailed');
+  if (command.id === command.anchorId) return;
+  const [item] = items.splice(from, 1);
+  const anchor = items.findIndex(item => item.id === command.anchorId);
+  items.splice(anchor + Number(command.after), 0, item);
+  items.forEach((entry, index) => { entry.sortOrder = index; });
+}
+
 /** Produce a whole new snapshot before persistence; a failure never partially applies a batch. */
 export function applyMutation(snapshot, command, uuid = () => crypto.randomUUID(), now = () => Date.now()) {
   const next = structuredClone(snapshot);
@@ -179,6 +195,22 @@ export function applyMutation(snapshot, command, uuid = () => crypto.randomUUID(
   const checkFolder = id => {
     if (id && !next.folders.some(folder => folder.id === id)) throw new Error('This folder no longer exists.');
   };
+  const promptsInFolder = folderId => next.prompts.filter(item => (item.editor?.folderId || '') === folderId);
+  const appendPrompt = (item, always = false) => {
+    const peers = promptsInFolder(item.editor?.folderId || '').filter(peer => peer.id !== item.id);
+    if (!always && !peers.some(peer => peer.sortOrder !== undefined)) return;
+    peers.sort(comparePromptOrder).forEach((peer, index) => { peer.sortOrder = index; });
+    item.sortOrder = peers.length;
+  };
+  const addFolder = name => {
+    const folder = { id: uuid(), name };
+    if (next.folders.some(entry => entry.sortOrder !== undefined)) {
+      next.folders.sort(compareFolderOrder).forEach((entry, index) => { entry.sortOrder = index; });
+      folder.sortOrder = next.folders.length;
+    }
+    next.folders.push(folder);
+    return folder;
+  };
   const create = (kind, input) => {
     const fields = prepareItem(kind, input);
     checkFolder(fields.editor.folderId);
@@ -186,11 +218,17 @@ export function applyMutation(snapshot, command, uuid = () => crypto.randomUUID(
     const base = { id: uuid(), createdAt: timestamp, updatedAt: timestamp, revision: 1, ...fields };
     const item = kind === 'block' ? base : { ...base, sourceCreatedAt: input.sourceCreatedAt || null, source: input.source || null, textBasis: input.textBasis || 'authored' };
     next[kind === 'block' ? 'blocks' : 'prompts'].push(item);
+    if (kind === 'prompt') appendPrompt(item);
     selectedId = item.id;
     return item;
   };
   if (command.action === 'folder-create') {
-    const name = folderName(command.name); selectedId = uuid(); next.folders.push({ id: selectedId, name });
+    selectedId = addFolder(folderName(command.name)).id;
+  } else if (command.action === 'folder-reorder') {
+    reorder([...next.folders].sort(compareFolderOrder), command);
+  } else if (command.action === 'prompt-reorder') {
+    checkFolder(command.folderId);
+    reorder(promptsInFolder(command.folderId).sort(comparePromptOrder), command);
   } else if (command.action === 'folder-rename' || command.action === 'folder-remove') {
     const index = next.folders.findIndex(folder => folder.id === command.id);
     if (index < 0) throw new Error('This folder no longer exists.');
@@ -199,6 +237,7 @@ export function applyMutation(snapshot, command, uuid = () => crypto.randomUUID(
       next.folders.splice(index, 1);
       for (const item of [...next.prompts, ...next.blocks]) if (item.editor?.folderId === command.id) {
         delete item.editor.folderId; item.revision = (item.revision || 1) + 1; item.updatedAt = now();
+        if (!('text' in item)) appendPrompt(item, true);
       }
     }
   } else if(command.action === 'import') {
@@ -209,7 +248,7 @@ export function applyMutation(snapshot, command, uuid = () => crypto.randomUUID(
       const name = string(folder.name).trim();
       if (!folder.id || !name || name.length > 100 || folderMapping.has(folder.id)) throw new Error('Invalid imported folder.');
       let existing = next.folders.find(entry => entry.name.toLocaleLowerCase() === name.toLocaleLowerCase());
-      if (!existing) { existing = { id: uuid(), name }; next.folders.push(existing); }
+      if (!existing) existing = addFolder(name);
       folderMapping.set(folder.id, existing.id);
     }
     const remapFolder = editor => ({ ...editor, folderId: folderMapping.get(editor?.folderId) || '' });
@@ -263,7 +302,9 @@ export function applyMutation(snapshot, command, uuid = () => crypto.randomUUID(
           editor.favorite = command.favorite;
         if(command.category !== undefined && command.kind === 'block')
           editor.category = string(command.category).trim();
+        const moved = (item.editor?.folderId || '') !== (editor.folderId || '');
         Object.assign(item, { editor, revision: (item.revision || 1) + 1, updatedAt: now() });
+        if (command.kind === 'prompt' && moved) appendPrompt(item, true);
       }
     }
     else {
@@ -283,6 +324,9 @@ export function applyMutation(snapshot, command, uuid = () => crypto.randomUUID(
           throw new Error('This item changed in another window. Reload or save as a copy.');
         checkFolder(command.item.editor?.folderId);
         list[index] = { ...current, ...prepareItem(command.kind, command.item), revision: (current.revision || 1) + 1, updatedAt: now() };
+        if (command.kind === 'prompt' && (current.editor?.folderId || '') !== (list[index].editor.folderId || '')) {
+          appendPrompt(list[index], true);
+        }
         selectedId = current.id;
       }
       else

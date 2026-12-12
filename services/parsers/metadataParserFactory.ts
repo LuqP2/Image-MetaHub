@@ -158,12 +158,8 @@ export function getMetadataParser(metadata: ImageMetadata): ParserModule | null 
 
     // MetaHub Save Video detection (video metadata stored in container comment)
     if ('videometahub_data' in metadata || rawMetadata.media_type === 'video') {
-        return {
-            parse: (data: VideoMetadata) => {
-                return parseVideoMetaHubMetadata(data);
-            },
-            generator: 'ComfyUI'
-        };
+        const video = parseVideoMetaHubMetadata(metadata as VideoMetadata);
+        if (video) return { parse: () => video, generator: 'ComfyUI' };
     }
 
     // ComfyUI detection (case-insensitive, accepts stringified prompt/workflow)

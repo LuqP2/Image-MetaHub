@@ -1,6 +1,7 @@
 import { selectionClosure } from './clipboard';
 import { getBoardBounds, type BoardBounds } from './layout';
 import type { BoardDocument, BoardObject } from './types';
+import { boardShapeBounds } from './shapeGeometry';
 
 export function pngExportDocument(document: BoardDocument, selectedIds?: string[]): BoardDocument {
   if (!selectedIds) return document;
@@ -9,7 +10,7 @@ export function pngExportDocument(document: BoardDocument, selectedIds?: string[
     connections: document.connections.filter(edge => selected.has(edge.sourceObjectId) && selected.has(edge.targetObjectId)) };
 }
 export function pngExportSize(document: BoardDocument, scale: number, labelBounds: BoardBounds[] = []) {
-  const bounds = getBoardBounds([...document.objects, ...labelBounds]);
+  const bounds = getBoardBounds([...document.objects.map(boardShapeBounds), ...labelBounds]);
   const width = Math.ceil((bounds.width + 64) * scale), height = Math.ceil((bounds.height + 64) * scale);
   return { bounds, width, height, valid: document.objects.length > 0 && [1, 2, 4].includes(scale) && width <= 16384 && height <= 16384 && width * height <= 64000000 };
 }

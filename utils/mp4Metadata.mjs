@@ -64,6 +64,35 @@ const videoDimensionsFromTrak = (buffer, trak) => {
   return { width: Math.round(width), height: Math.round(height) };
 };
 
+function readComfyTags(buffer, meta) {
+  // FFmpeg's use_metadata_tags writes an indexed key table and UTF-8 values.
+  const children = childBoxes(buffer, meta.bodyStart + 4, meta.end);
+  const keys = children.find(box => box.type === 'keys');
+  const values = children.find(box => box.type === 'ilst');
+  const tags = {};
+  if (!keys || !values || keys.bodyStart + 8 > keys.end) return tags;
+
+  const count = buffer.readUInt32BE(keys.bodyStart + 4);
+  const items = new Map(childBoxes(buffer, values.bodyStart, values.end).map(box =>
+    [buffer.readUInt32BE(box.start + 4), box]));
+  let offset = keys.bodyStart + 8;
+  for (let index = 1; index <= count && offset + 8 <= keys.end; index++) {
+    const size = buffer.readUInt32BE(offset);
+    if (size < 8 || offset + size > keys.end) break;
+    const name = size <= 19 && buffer.toString('ascii', offset + 4, offset + 8) === 'mdta'
+      ? buffer.toString('ascii', offset + 8, offset + size).toLowerCase() : '';
+    offset += size;
+    if (!['prompt', 'workflow', 'comment'].includes(name)) continue;
+    const item = items.get(index);
+    if (!item) continue;
+    const data = childBoxes(buffer, item.bodyStart, item.end).find(box => box.type === 'data');
+    if (data && data.bodyStart + 8 < data.end && buffer.readUInt32BE(data.bodyStart) === 1) {
+      tags[name] = buffer.toString('utf8', data.bodyStart + 8, data.end);
+    }
+  }
+  return tags;
+}
+
 export const parseBasicMp4Moov = (buffer) => {
   const boxes = childBoxes(buffer, 0, buffer.length);
   const mvhd = boxes.find((box) => box.type === 'mvhd');
@@ -73,10 +102,19 @@ export const parseBasicMp4Moov = (buffer) => {
     .find(Boolean) ?? null;
   const durationSeconds = mvhd ? durationFromMvhd(buffer, mvhd) : null;
   if (!videoDimensions && durationSeconds === null) return null;
+  const metadataBoxes = [...boxes];
+  for (const box of boxes) {
+    if (box.type === 'udta') metadataBoxes.push(...childBoxes(buffer, box.bodyStart, box.end));
+  }
+  const tags = {};
+  for (const box of metadataBoxes) {
+    if (box.type === 'meta') Object.assign(tags, readComfyTags(buffer, box));
+  }
   return {
     width: videoDimensions?.width ?? null,
     height: videoDimensions?.height ?? null,
     duration_seconds: durationSeconds,
+    ...tags,
   };
 };
 
