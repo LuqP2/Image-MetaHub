@@ -56,7 +56,6 @@ export function createLockedVideoPlayback(
     if (extended && next < shortest - END_TOLERANCE) {
       extended = false;
       leader = reference;
-      // Rejoin clips that reached their end during extended playback.
       if (playing) {
         pause();
         align(next);
@@ -66,7 +65,19 @@ export function createLockedVideoPlayback(
     }
     if (next >= duration() - END_TOLERANCE) pause();
     align(next);
+    if (extended && playing) resumeEligibleVideos(next);
     publish();
+  }
+
+  function resumeEligibleVideos(position: number) {
+    const request = playRequest;
+    for (const video of videos) {
+      const end = video.duration - END_TOLERANCE;
+      if (!video.paused || position >= end) continue;
+      void video.play().catch(() => {
+        if (!disposed && request === playRequest && currentTime() < end) pause();
+      });
+    }
   }
 
   function play() {
@@ -76,16 +87,10 @@ export function createLockedVideoPlayback(
       leader = reference;
       align(0);
     }
-    const request = ++playRequest;
-    const startTime = time;
+    playRequest += 1;
     playing = true;
     publish();
-    for (const video of videos) {
-      if (startTime >= video.duration - END_TOLERANCE) continue;
-      void video.play().catch(() => {
-        if (request === playRequest && !disposed) pause();
-      });
-    }
+    resumeEligibleVideos(time);
   }
 
   function setRate(rate: number) {

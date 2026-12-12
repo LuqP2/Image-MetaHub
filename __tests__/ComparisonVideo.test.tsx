@@ -59,8 +59,13 @@ async function renderComparisonVideos(durations: number[]) {
       paused = true;
       fireEvent.pause(element);
     });
+    const finishPlayback = () => {
+      element.currentTime = element.duration;
+      paused = true;
+      fireEvent.ended(element);
+    };
     fireEvent.loadedMetadata(element);
-    return { element, play, pause, name: video.name };
+    return { element, play, pause, finishPlayback, name: video.name };
   }));
   return {
     elements,
@@ -109,13 +114,12 @@ it('aligns from the selected pane and coordinates transport until Lock Sync is o
   } finally { cleanup(); }
 });
 
-it('pauses at the common end, continues longer clips and rejoins short clips on seek', async () => {
+it('pauses at the common end and rejoins eligible videos on backward seeks', async () => {
   const { elements: [short, middle, long], cleanup } = await renderComparisonVideos([5, 8, 12]);
   try {
     fireEvent.click(screen.getByRole('button', { name: 'Lock Sync' }));
     fireEvent.click(screen.getByRole('button', { name: 'Play All' }));
-    short.element.currentTime = 5;
-    fireEvent.ended(short.element);
+    short.finishPlayback();
     expect([short.element, middle.element, long.element].map(video => video.currentTime)).toEqual([5, 5, 5]);
     expect([short.element, middle.element, long.element].every(video => video.paused)).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Continue longer videos' }));
@@ -125,8 +129,21 @@ it('pauses at the common end, continues longer clips and rejoins short clips on 
     expect(screen.queryByRole('button', { name: 'Continue longer videos' })).toBeNull();
 
     const timeline = screen.getByRole('slider', { name: `Seek ${long.name}` });
-    fireEvent.change(timeline, { target: { value: '7.5' } });
-    expect([short.element, middle.element, long.element].map(video => video.currentTime)).toEqual([5, 7.5, 7.5]);
+    fireEvent.change(timeline, { target: { value: '9' } });
+    middle.finishPlayback();
+    expect(middle.element.paused).toBe(true);
+    expect(long.element.paused).toBe(false);
+
+    fireEvent.change(timeline, { target: { value: '6' } });
+    expect([short.element, middle.element, long.element].map(video => video.currentTime)).toEqual([5, 6, 6]);
+    expect(middle.play).toHaveBeenCalledTimes(3);
+    expect(middle.element.paused).toBe(false);
+    expect(short.play).toHaveBeenCalledOnce();
+    expect(short.element.paused).toBe(true);
+    expect(long.play).toHaveBeenCalledTimes(2);
+    expect(long.element.paused).toBe(false);
+    expect(timeline.getAttribute('max')).toBe('12');
+
     fireEvent.change(timeline, { target: { value: '4' } });
     expect([short.element, middle.element, long.element].map(video => video.currentTime)).toEqual([4, 4, 4]);
     expect(short.play).toHaveBeenCalledTimes(2);
