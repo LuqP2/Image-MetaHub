@@ -5,13 +5,14 @@ import ComparisonPane from '../components/ComparisonPane';
 import ComparisonSurface from '../components/ComparisonSurface';
 import { mediaSourceCache } from '../services/mediaSourceCache';
 import { useImageStore } from '../store/useImageStore';
+import { defaultComparisonUI, useComparisonUIStore } from '../store/useComparisonUIStore';
 import { boardDirectory, boardImage } from './helpers/boardIntegrationFixtures';
 
 vi.mock('../hooks/useGenerateWithA1111', () => ({
   useGenerateWithA1111: () => ({ generateWithA1111: vi.fn(), isGenerating: false }),
 }));
 
-it('uses the resolved video source and renders native controls inside the comparison pane', async () => {
+it('uses the resolved video source and renders the timeline and audio controls inside the pane', async () => {
   const sourceUrl = 'blob:synthetic-video';
   const loadSource = vi.spyOn(mediaSourceCache, 'getOrLoad').mockResolvedValue(sourceUrl);
   const image = boardImage('clip.webm', { fileType: 'video/webm', thumbnailUrl: 'blob:synthetic-poster' });
@@ -23,7 +24,8 @@ it('uses the resolved video source and renders native controls inside the compar
     const video = await screen.findByLabelText('clip.webm') as HTMLVideoElement;
     expect(video.localName).toBe('video');
     expect(video.getAttribute('src')).toBe(sourceUrl);
-    expect(video.controls).toBe(true);
+    expect(screen.getByRole('slider', { name: 'Seek clip.webm' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Mute video' })).toBeTruthy();
     expect(video.closest('.test-pane')).not.toBeNull();
     expect(loadSource).toHaveBeenCalledWith(image, 'C:/synthetic');
     fireEvent.error(video);
@@ -31,6 +33,130 @@ it('uses the resolved video source and renders native controls inside the compar
     fireEvent.click(screen.getByRole('button', { name: /remove.*clip.webm/i }));
     expect(remove).toHaveBeenCalledOnce();
   } finally { loadSource.mockRestore(); }
+});
+
+async function renderComparisonVideos(durations: number[]) {
+  const videos = durations.map((_, index) => boardImage(`clip-${index}.webm`));
+  const loadSource = vi.spyOn(mediaSourceCache, 'getOrLoad').mockImplementation(async image => `blob:synthetic-${image.id}`);
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  const { comparisonImages, directories } = useImageStore.getState();
+  const previousUI = useComparisonUIStore.getState().ui;
+  useComparisonUIStore.setState({ ui: defaultComparisonUI() });
+  useImageStore.setState({ comparisonImages: videos, directories: [boardDirectory] });
+  const view = render(<ComparisonSurface isOpen onClose={vi.fn()} />);
+  const elements = await Promise.all(videos.map(async (video, index) => {
+    const element = await screen.findByLabelText<HTMLVideoElement>(video.name);
+    let paused = true;
+    Object.defineProperties(element, {
+      duration: { value: durations[index] },
+      paused: { get: () => paused },
+    });
+    const play = vi.spyOn(element, 'play').mockImplementation(async () => {
+      paused = false;
+      fireEvent.play(element);
+    });
+    const pause = vi.spyOn(element, 'pause').mockImplementation(() => {
+      paused = true;
+      fireEvent.pause(element);
+    });
+    fireEvent.loadedMetadata(element);
+    return { element, play, pause, name: video.name };
+  }));
+  return {
+    elements,
+    cleanup() {
+      view.unmount();
+      useComparisonUIStore.setState({ ui: previousUI });
+      useImageStore.setState({ comparisonImages, directories });
+      loadSource.mockRestore();
+      vi.unstubAllGlobals();
+    },
+  };
+}
+
+it('aligns from the selected pane and coordinates transport until Lock Sync is off', async () => {
+  const { elements: [first, second], cleanup } = await renderComparisonVideos([8, 12]);
+  try {
+    const lock = screen.getByRole('button', { name: 'Lock Sync' });
+    const secondTimeline = screen.getByRole('slider', { name: `Seek ${second.name}` });
+    fireEvent.focus(secondTimeline);
+    fireEvent.change(secondTimeline, { target: { value: '3.25' } });
+    const secondSpeed = screen.getByRole('combobox', { name: `Playback speed for ${second.name}` });
+    fireEvent.change(secondSpeed, { target: { value: '1.5' } });
+    expect(first.element.currentTime).toBe(0);
+    expect(first.element.playbackRate).toBe(1);
+
+    fireEvent.click(lock);
+    expect(lock.getAttribute('aria-pressed')).toBe('true');
+    expect(first.element.currentTime).toBe(3.25);
+    expect(first.element.playbackRate).toBe(1.5);
+    fireEvent.keyDown(secondTimeline, { key: 'ArrowLeft', shiftKey: true });
+    expect([first.element.currentTime, second.element.currentTime]).toEqual([2.25, 2.25]);
+    fireEvent.change(secondSpeed, { target: { value: '0.5' } });
+    expect([first.element.playbackRate, second.element.playbackRate]).toEqual([0.5, 0.5]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play All' }));
+    expect(first.play).toHaveBeenCalledOnce();
+    expect(second.play).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole('button', { name: 'Pause All' }));
+    expect(first.pause).toHaveBeenCalledOnce();
+    expect(second.pause).toHaveBeenCalledOnce();
+
+    fireEvent.click(lock);
+    fireEvent.change(secondTimeline, { target: { value: '4.75' } });
+    expect(first.element.currentTime).toBe(2.25);
+    expect(second.element.currentTime).toBe(4.75);
+  } finally { cleanup(); }
+});
+
+it('pauses at the common end, continues longer clips and rejoins short clips on seek', async () => {
+  const { elements: [short, middle, long], cleanup } = await renderComparisonVideos([5, 8, 12]);
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Lock Sync' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Play All' }));
+    short.element.currentTime = 5;
+    fireEvent.ended(short.element);
+    expect([short.element, middle.element, long.element].map(video => video.currentTime)).toEqual([5, 5, 5]);
+    expect([short.element, middle.element, long.element].every(video => video.paused)).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Continue longer videos' }));
+    expect(short.play).toHaveBeenCalledOnce();
+    expect(middle.play).toHaveBeenCalledTimes(2);
+    expect(long.play).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('button', { name: 'Continue longer videos' })).toBeNull();
+
+    const timeline = screen.getByRole('slider', { name: `Seek ${long.name}` });
+    fireEvent.change(timeline, { target: { value: '7.5' } });
+    expect([short.element, middle.element, long.element].map(video => video.currentTime)).toEqual([5, 7.5, 7.5]);
+    fireEvent.change(timeline, { target: { value: '4' } });
+    expect([short.element, middle.element, long.element].map(video => video.currentTime)).toEqual([4, 4, 4]);
+    expect(short.play).toHaveBeenCalledTimes(2);
+    expect(timeline.getAttribute('max')).toBe('5');
+  } finally { cleanup(); }
+});
+
+it('corrects sustained drift and releases the lock when a source fails', async () => {
+  const { elements: [first, second], cleanup } = await renderComparisonVideos([8, 12]);
+  vi.useFakeTimers();
+  try {
+    const lock = screen.getByRole('button', { name: 'Lock Sync' });
+    fireEvent.click(lock);
+    fireEvent.click(screen.getByRole('button', { name: 'Play All' }));
+    first.element.currentTime = 2;
+    second.element.currentTime = 1.5;
+    act(() => { vi.advanceTimersByTime(250); });
+    expect(second.element.currentTime).toBe(1.5);
+    act(() => { vi.advanceTimersByTime(250); });
+    expect(second.element.currentTime).toBe(2);
+
+    fireEvent.error(second.element);
+    expect(first.element.paused).toBe(true);
+    expect(lock.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.change(screen.getByRole('slider', { name: `Seek ${first.name}` }), { target: { value: '7.25' } });
+    expect(first.element.currentTime).toBe(7.25);
+  } finally {
+    vi.useRealTimers();
+    cleanup();
+  }
 });
 
 it('starts the compared videos in one click once all video sources are available', async () => {

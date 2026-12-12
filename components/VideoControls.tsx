@@ -66,7 +66,7 @@ export function VideoTimeline({ video, transport, label }: {
     };
   }, []);
 
-  const duration = controls?.getDuration() ?? 0;
+  const duration = Math.min(state.duration, controls?.getDuration() ?? 0);
   const time = clampVideoTime(previewTime ?? state.time, duration);
 
   return <div className="flex w-full min-w-0 items-center gap-2 text-xs tabular-nums text-gray-300">
@@ -88,7 +88,7 @@ export function VideoTimeline({ video, transport, label }: {
       }}
       onChange={event => seek(event.currentTarget.valueAsNumber)}
       onKeyDown={event => {
-        const target = videoSeekFromKey(event, controls?.getTime() ?? time, duration);
+        const target = videoSeekFromKey(event, previewTime ?? video?.currentTime ?? time, duration);
         if (target === null) return;
         event.preventDefault();
         event.stopPropagation();
@@ -110,13 +110,14 @@ export function VideoSpeed({ rate, onChange, label }: { rate: number; onChange: 
 
 const controlClass = 'rounded p-1 text-gray-200 hover:text-white focus-visible:ring-2 focus-visible:ring-blue-500';
 
-export function InlineVideoPlayer({ videoProps, onElement, transport, label, onSelect, selected }: {
+export function InlineVideoPlayer({ videoProps, onElement, transport, label, onSelect, selected, groupPlaying }: {
   videoProps: React.ComponentPropsWithoutRef<'video'>;
   onElement?: (video: HTMLVideoElement | null) => void;
   transport?: VideoTransport;
   label: string;
   onSelect?: () => void;
   selected?: boolean;
+  groupPlaying?: boolean;
 }) {
   const { t } = useTranslation();
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
@@ -127,7 +128,7 @@ export function InlineVideoPlayer({ videoProps, onElement, transport, label, onS
   }, [onElement]);
   const state = useVideoState(video);
   const controls = transport ?? (video && localVideoTransport(video));
-  const playing = controls?.isPlaying() ?? false;
+  const playing = groupPlaying ?? state.playing;
   const togglePlay = () => playing ? controls?.pause() : controls?.play();
   const playLabel = t(playing ? 'imageViewer.media.pauseVideo' : 'imageViewer.media.playVideo');
   const silent = state.muted || state.volume === 0;
