@@ -100,29 +100,32 @@ const estimateEntryBytes = (entry: CacheImageMetadata): number => {
   return raw + 1024;
 };
 
-// Splits entries so a chunk stays under both the entry-count and the byte cap.
-// A single oversized entry still gets its own chunk rather than being dropped.
+// Count the UTF-8 bytes written by the cache serializer, including brackets
+// and commas. Metadata may appear in both metadata and metadataString.
+const cacheChunkEncoder = new TextEncoder();
+const cacheChunkBytes = (data: unknown) => cacheChunkEncoder.encode(JSON.stringify(data)).byteLength;
+
 const chunkByBudget = (
   entries: CacheImageMetadata[],
   maxEntries: number
-): CacheImageMetadata[][] => {
-  const chunks: CacheImageMetadata[][] = [];
+): { entries: CacheImageMetadata[]; bytes: number }[] => {
+  const chunks: { entries: CacheImageMetadata[]; bytes: number }[] = [];
   let current: CacheImageMetadata[] = [];
-  let currentBytes = 0;
+  let currentBytes = 2;
 
   for (const entry of entries) {
-    const entryBytes = estimateEntryBytes(entry);
-    if (current.length > 0 && (current.length >= maxEntries || currentBytes + entryBytes > TARGET_CHUNK_BYTES)) {
-      chunks.push(current);
+    const entryBytes = cacheChunkBytes(entry);
+    if (current.length > 0 && (current.length >= maxEntries || currentBytes + 1 + entryBytes > TARGET_CHUNK_BYTES)) {
+      chunks.push({ entries: current, bytes: currentBytes });
       current = [];
-      currentBytes = 0;
+      currentBytes = 2;
     }
+    currentBytes += entryBytes + (current.length > 0 ? 1 : 0);
     current.push(entry);
-    currentBytes += entryBytes;
   }
 
   if (current.length > 0) {
-    chunks.push(current);
+    chunks.push({ entries: current, bytes: currentBytes });
   }
 
   return chunks;
@@ -838,7 +841,7 @@ class CacheManager {
 
     const cacheId = `${directoryPath}-${scanSubfolders ? 'recursive' : 'flat'}`;
     const appended = await this.runChunkedCacheDeltaLocked(cacheId, () =>
-      this.appendToCacheLocked(cacheId, directoryPath, directoryName, images, scanSubfolders, options)
+      this.appendToCacheLocked(cacheId, directoryPath, directoryName, images, options)
     );
 
     // Appending alone can't undo a tombstone: the removed entry is still sitting
@@ -860,53 +863,30 @@ class CacheManager {
 
   /**
    * Returns false when the append can't be done incrementally and the caller
-   * must fall back to a full rewrite. Every other failure is logged and
-   * swallowed, as before.
+   * must fall back to a full rewrite.
    */
   private async appendToCacheLocked(
     cacheId: string,
     directoryPath: string,
     directoryName: string,
     images: IndexedImage[],
-    scanSubfolders: boolean,
     options?: { chunkSize?: number; getFallbackImages?: () => IndexedImage[] }
   ): Promise<boolean> {
     const summaryFn = window.electronAPI.getCacheSummary ?? window.electronAPI.getCachedData;
     const start = performance.now();
     const summaryResult = await summaryFn(cacheId);
-
-    if (!summaryResult.success || !summaryResult.data) {
-      // No cache exists for this variant yet (missing/cleared/invalidated, or
-      // a prior write failed). Writing just `images` here would create a
-      // cache that only knows about this batch's new files, so the next
-      // launch would think the directory has nothing else and reparse every
-      // pre-existing file. Merge in the caller-supplied full directory image
-      // list first, same fallback pattern as applyChunkedCacheDelta.
-      const fallbackImages = options?.getFallbackImages?.() ?? [];
-      const merged = new Map<string, IndexedImage>();
-      for (const image of fallbackImages) {
-        merged.set(image.id, image);
-      }
-      for (const image of images) {
-        merged.set(image.id, image);
-      }
-      await this.cacheData(directoryPath, directoryName, Array.from(merged.values()), scanSubfolders);
-      logCachePerf('append-to-cache:fallback-cache-data', {
-        cacheId,
-        images: images.length,
-        fallbackImages: fallbackImages.length,
-        durationMs: toFixedMs(performance.now() - start),
-      });
-      return true;
+    if (!summaryResult.success) {
+      throw new Error(summaryResult.error || 'Failed to read cache summary for append');
     }
 
-    const summary = summaryResult.data as CacheEntry;
+    const saved = summaryResult.data as (CacheEntry & { lastChunkBytes?: number }) | null;
+    const summary = saved && isCurrentParserVersion(saved.parserVersion) ? saved : null;
     const chunkSize = options?.chunkSize ?? DEFAULT_INCREMENTAL_CHUNK_SIZE;
 
     // Checked before anything is written, so handing over to the full rewrite
     // never leaves a half-appended cache behind.
-    const tombstoned = await this.readValidCacheTombstones(cacheId, summary);
-    if (!tombstoned && (summary.tombstoneCount ?? 0) > 0) {
+    const tombstoned = summary ? await this.readValidCacheTombstones(cacheId, summary) : null;
+    if (!tombstoned && (summary?.tombstoneCount ?? 0) > 0) {
       return false;
     }
     if (tombstoned && images.some((image) => tombstoned.has(image.id))) {
@@ -918,65 +898,69 @@ class CacheManager {
       return false;
     }
 
-    let metadata = sanitizeCacheMetadata(toCacheMetadata(images), { forceClone: true });
-
-    const inlineMetadata = Array.isArray(summary.metadata)
+    // A missing or invalidated cache may need the whole directory snapshot.
+    // Write it in chunks immediately so the next append won't have to read and
+    // migrate a large inline record. Keep the previous layout until finalize.
+    let imagesToWrite = images;
+    if (!summary) {
+      const merged = new Map<string, IndexedImage>();
+      for (const image of options?.getFallbackImages?.() ?? []) merged.set(image.id, image);
+      for (const image of images) merged.set(image.id, image);
+      imagesToWrite = Array.from(merged.values());
+    }
+    const outputCacheId = summary ? cacheId : `${cacheId}-append-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const metadata = sanitizeCacheMetadata(toCacheMetadata(imagesToWrite), { forceClone: true })
+      .map(compactCacheMetadataEntry);
+    const chunks = chunkByBudget(metadata, chunkSize);
+    const inlineMetadata = Array.isArray(summary?.metadata)
       ? compactCacheMetadataEntries(summary.metadata)
       : [];
-    let chunkIndex = inlineMetadata.length > 0 ? 0 : (summary.chunkCount ?? 0);
+    const previousChunkCount = inlineMetadata.length > 0 ? 0 : (summary?.chunkCount ?? 0);
+    let chunkIndex = previousChunkCount;
     const indexUpdates: Record<string, number> = {};
 
-    for (const chunk of chunkByBudget(inlineMetadata, chunkSize)) {
+    const writeChunk = async (index: number, entries: CacheImageMetadata[]) => {
       const result = await window.electronAPI.writeCacheChunk({
-        cacheId,
-        chunkIndex,
-        data: chunk,
+        cacheId: outputCacheId,
+        chunkIndex: index,
+        data: entries,
       });
       if (!result.success) {
-        console.error('Failed to migrate inline cache chunk:', result.error);
-        return true;
+        throw new Error(result.error || 'Failed to write cache chunk for append');
       }
+    };
+
+    for (const { entries } of chunkByBudget(inlineMetadata, chunkSize)) {
+      await writeChunk(chunkIndex, entries);
+      for (const entry of entries) indexUpdates[entry.id] = chunkIndex;
       chunkIndex += 1;
     }
 
-    // Top off the last existing chunk before creating new ones, so a steady
-    // trickle of single-file appends (auto-watch) doesn't fragment the cache
-    // into many tiny chunk files. Only applies to the already-chunked case —
-    // the inline-metadata migration above always starts a fresh chunk layout.
-    const existingIndex = inlineMetadata.length === 0 && (summary.chunkCount ?? 0) > 0
-      ? await this.readValidCacheIndex(cacheId, summary.lastScan, summary.chunkCount ?? 0)
+    const existingIndex = summary && previousChunkCount > 0
+      ? await this.readValidCacheIndex(cacheId, summary.lastScan, previousChunkCount)
       : null;
-    if (inlineMetadata.length === 0 && chunkIndex > 0 && metadata.length > 0) {
-      const lastChunkIndex = chunkIndex - 1;
+    // Top off a small tail chunk so single-file arrivals don't create thousands
+    // of files. Use the on-disk size from the summary to avoid even loading an
+    // oversized tail from an older cache.
+    const firstChunk = chunks[0];
+    if (previousChunkCount > 0 && (summary?.lastChunkBytes ?? 0) + firstChunk.bytes - 1 <= TARGET_CHUNK_BYTES) {
+      const lastChunkIndex = previousChunkCount - 1;
       const lastChunkResult = await window.electronAPI.getCacheChunk({ cacheId, chunkIndex: lastChunkIndex });
       if (lastChunkResult.success && Array.isArray(lastChunkResult.data)) {
         const lastChunkEntries = lastChunkResult.data as CacheImageMetadata[];
-        const room = chunkSize - lastChunkEntries.length;
-        if (room > 0) {
-          const toAdd = metadata.slice(0, room);
-          metadata = metadata.slice(room);
-          const merged = [...lastChunkEntries, ...toAdd];
-          const writeResult = await window.electronAPI.writeCacheChunk({ cacheId, chunkIndex: lastChunkIndex, data: merged });
-          if (!writeResult.success) {
-            console.error('Failed to top off cache chunk:', writeResult.error);
-            return true;
-          }
-          for (const entry of toAdd) indexUpdates[entry.id] = lastChunkIndex;
+        const lastChunkBytes = summary?.lastChunkBytes ?? cacheChunkBytes(lastChunkEntries);
+        if (lastChunkEntries.length + firstChunk.entries.length <= chunkSize &&
+            lastChunkBytes + firstChunk.bytes - 1 <= TARGET_CHUNK_BYTES) {
+          await writeChunk(lastChunkIndex, [...lastChunkEntries, ...firstChunk.entries]);
+          for (const entry of firstChunk.entries) indexUpdates[entry.id] = lastChunkIndex;
+          chunks.shift();
         }
       }
     }
 
-    for (const chunk of chunkByBudget(metadata, chunkSize)) {
-      const result = await window.electronAPI.writeCacheChunk({
-        cacheId,
-        chunkIndex,
-        data: chunk,
-      });
-      if (!result.success) {
-        console.error('Failed to append cache chunk:', result.error);
-        return true;
-      }
-      for (const entry of chunk) indexUpdates[entry.id] = chunkIndex;
+    for (const { entries } of chunks) {
+      await writeChunk(chunkIndex, entries);
+      for (const entry of entries) indexUpdates[entry.id] = chunkIndex;
       chunkIndex += 1;
     }
 
@@ -984,23 +968,25 @@ class CacheManager {
     const record = {
       id: cacheId,
       directoryPath,
-      directoryName: summary.directoryName ?? directoryName,
+      directoryName: summary?.directoryName ?? directoryName,
       lastScan: newLastScan,
-      imageCount: (inlineMetadata.length > 0 ? inlineMetadata.length : (summary.imageCount ?? 0)) + images.length,
+      imageCount: (inlineMetadata.length > 0 ? inlineMetadata.length : (summary?.imageCount ?? 0)) + imagesToWrite.length,
       chunkCount: chunkIndex,
       parserVersion: PARSER_VERSION,
     } satisfies Omit<CacheEntry, 'metadata'>;
 
     const finalizeResult = await window.electronAPI.finalizeCacheWrite({
       cacheId,
+      sourceCacheId: summary ? undefined : outputCacheId,
       record,
       // Carried forward with the new chunk count: none of the removed ids came
       // back (checked above) and no existing entry moved chunks.
       tombstones: tombstoned ? { chunkCount: chunkIndex, ids: [...tombstoned] } : undefined,
     });
     if (!finalizeResult.success) {
-      console.error('Failed to finalize appended cache write:', finalizeResult.error);
-    } else if (existingIndex) {
+      throw new Error(finalizeResult.error || 'Failed to finalize appended cache write');
+    }
+    if (existingIndex || previousChunkCount === 0) {
       // Keep the id->chunk index in sync so a subsequent patch/remove call can
       // still use its own fast path instead of falling back to a full scan.
       await window.electronAPI.writeCacheIndex?.({
@@ -1008,9 +994,9 @@ class CacheManager {
         data: { lastScan: newLastScan, chunkCount: chunkIndex, ids: { ...existingIndex, ...indexUpdates } },
       });
     }
-    logCachePerf(finalizeResult.success ? 'append-to-cache:complete' : 'append-to-cache:error', {
+    logCachePerf('append-to-cache:complete', {
       cacheId,
-      images: images.length,
+      images: imagesToWrite.length,
       chunkCount: chunkIndex,
       durationMs: toFixedMs(performance.now() - start),
     });

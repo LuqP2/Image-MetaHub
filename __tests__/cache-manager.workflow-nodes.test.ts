@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import cacheManager, { PARSER_VERSION } from '../services/cacheManager';
+import cacheManager, { PARSER_VERSION, type CacheImageMetadata } from '../services/cacheManager';
+import type { IndexedImage } from '../types';
 
 declare global {
   interface Window {
@@ -1333,6 +1334,103 @@ describe('cacheManager workflowNodes hydration', () => {
       'dir-1::existing.png': 0,
       'dir-1::new.png': 0,
     });
+  });
+
+  const makeWatchedImage = (name: string): IndexedImage => {
+    const raw = { workflow: { nodes: [{ id: 1, widgets_values: ['á'.repeat(16_384)] }] } };
+    return {
+      id: `dir-1::${name}`,
+      directoryId: 'dir-1',
+      name,
+      handle: {} as FileSystemFileHandle,
+      metadata: { ...raw, normalizedMetadata: { prompt: 'Synthetic prompt' } },
+      metadataString: JSON.stringify(raw),
+      lastModified: 2,
+      models: [],
+      loras: [],
+      scheduler: '',
+      workflowNodes: ['KSampler'],
+    } as IndexedImage;
+  };
+
+  it('appends repeated ComfyUI arrivals without loading an oversized legacy tail', async () => {
+    const cacheId = 'D:/library-flat';
+    const chunks = new Map<number, CacheImageMetadata[]>();
+    let record = {
+      id: cacheId, directoryPath: 'D:/library', directoryName: 'Library',
+      lastScan: 1, imageCount: 1, chunkCount: 1, parserVersion: PARSER_VERSION,
+    };
+    let index = { lastScan: 1, chunkCount: 1, ids: { 'dir-1::existing.png': 0 } };
+    const getCacheChunk = vi.fn(async ({ chunkIndex }: { chunkIndex: number }) => {
+      expect(chunkIndex).toBeGreaterThan(0);
+      return { success: true, data: chunks.get(chunkIndex) };
+    });
+    const writeCacheChunk = vi.fn(async ({ chunkIndex, data }: { chunkIndex: number; data: CacheImageMetadata[] }) => {
+      expect(chunkIndex).toBeGreaterThan(0);
+      chunks.set(chunkIndex, data);
+      return { success: true };
+    });
+    window.electronAPI = {
+      getCacheSummary: vi.fn(async () => ({ success: true, data: {
+        ...record,
+        lastChunkBytes: record.chunkCount === 1 ? 3 * 1024 * 1024 :
+          Buffer.byteLength(JSON.stringify(chunks.get(record.chunkCount - 1))),
+      } })),
+      getCacheChunk,
+      writeCacheChunk,
+      finalizeCacheWrite: vi.fn(async ({ record: next }) => {
+        record = next;
+        return { success: true };
+      }),
+      readCacheIndex: vi.fn(async () => ({ success: true, data: index })),
+      writeCacheIndex: vi.fn(async ({ data }) => {
+        index = data;
+        return { success: true };
+      }),
+    };
+    (cacheManager as any).isElectron = true;
+
+    const arrivals = Array.from({ length: 5 }, (_, i) => makeWatchedImage(`generated-${i}.png`));
+    await Promise.all(arrivals.map(image => cacheManager.appendToCache('D:/library', 'Library', [image], false)));
+
+    expect(getCacheChunk).toHaveBeenCalledTimes(4);
+    expect(record).toMatchObject({ imageCount: 6, chunkCount: 2 });
+    expect(chunks.get(1)?.map(entry => entry.id)).toEqual(arrivals.map(image => image.id));
+    expect(chunks.get(1)?.[0]).toMatchObject({
+      metadata: { _rawMetadataCompacted: true, normalizedMetadata: { prompt: 'Synthetic prompt' } },
+      workflowNodes: ['KSampler'],
+    });
+    expect(index.ids).toEqual({ 'dir-1::existing.png': 0, ...Object.fromEntries(arrivals.map(image => [image.id, 1])) });
+  });
+
+  it('rebuilds a missing AutoWatch cache in chunks using the full directory snapshot', async () => {
+    // Together these entries fit by character count and exceed 2 MiB in UTF-8.
+    const prompt = 'á'.repeat(550_000);
+    const existing = { ...makeWatchedImage('existing.png'), prompt };
+    const generated = { ...makeWatchedImage('generated.png'), prompt };
+    const writeCacheChunk = vi.fn().mockResolvedValue({ success: true });
+    const finalizeCacheWrite = vi.fn().mockResolvedValue({ success: true });
+    const writeCacheIndex = vi.fn().mockResolvedValue({ success: true });
+    window.electronAPI = {
+      getCacheSummary: vi.fn().mockResolvedValue({ success: true, data: null }),
+      writeCacheChunk,
+      finalizeCacheWrite,
+      writeCacheIndex,
+    };
+    (cacheManager as any).isElectron = true;
+
+    await cacheManager.appendToCache('D:/library', 'Library', [generated], false, {
+      getFallbackImages: () => [existing, generated],
+    });
+
+    expect(writeCacheChunk.mock.calls.map(([call]) => call.data.map((entry: CacheImageMetadata) => entry.id)))
+      .toEqual([[existing.id], [generated.id]]);
+    expect(finalizeCacheWrite).toHaveBeenCalledWith(expect.objectContaining({
+      cacheId: 'D:/library-flat',
+      sourceCacheId: writeCacheChunk.mock.calls[0][0].cacheId,
+      record: expect.objectContaining({ imageCount: 2, chunkCount: 2 }),
+    }));
+    expect(writeCacheIndex.mock.calls[0][0].data.ids).toEqual({ [existing.id]: 0, [generated.id]: 1 });
   });
 
   describe('tombstoned removals', () => {

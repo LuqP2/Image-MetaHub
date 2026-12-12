@@ -5628,6 +5628,7 @@ function setupFileOperationHandlers() {
       const data = await fs.readFile(filePath, 'utf-8');
       const parsed = JSON.parse(data);
       const chunkCount = parsed?.chunkCount ?? 0;
+      let lastChunkBytes;
       if (chunkCount > 0) {
         const safeCacheId = cacheId.replace(/[^a-zA-Z0-9-_]/g, '_');
         const rootPath = await getCacheRootPath();
@@ -5651,6 +5652,7 @@ function setupFileOperationHandlers() {
             });
             return { success: true, data: null };
           }
+          if (i === chunkCount - 1) lastChunkBytes = stats?.size;
         }
       }
       logMainPerf('get-cache-summary:hit', {
@@ -5660,7 +5662,7 @@ function setupFileOperationHandlers() {
         mainRecordBytes: data.length,
         durationMs: elapsedMs(start),
       });
-      return { success: true, data: parsed };
+      return { success: true, data: { ...parsed, lastChunkBytes } };
     } catch (error) {
       if (error.code === 'ENOENT') {
         logMainPerf('get-cache-summary:miss', {
