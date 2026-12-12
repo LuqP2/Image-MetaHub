@@ -20,6 +20,7 @@ const ComparisonPane: FC<ComparisonPaneProps> = ({
   onVideoUnavailable,
   videoTransport,
   videoPlaying,
+  videoSelected,
   externalCamera,
   onCameraChange,
   directoryPath,
@@ -62,7 +63,7 @@ const ComparisonPane: FC<ComparisonPaneProps> = ({
           </div>
         ) : imageUrl ? (
           <InlineVideoPlayer key={imageUrl} label={image.name} onElement={registerVideoElement}
-            onSelect={() => onVideoSelect?.(image.id)} transport={videoTransport} groupPlaying={videoPlaying} videoProps={{
+            onSelect={() => onVideoSelect?.(image.id)} transport={videoTransport} groupPlaying={videoPlaying} selected={videoSelected} videoProps={{
               src: imageUrl,
               className: 'min-h-0 w-full flex-1 object-contain',
               onError: () => setFailedVideoUrl(imageUrl),
@@ -250,6 +251,7 @@ export default React.memo(ComparisonPane, (prev, next) => {
     prev.onVideoUnavailable === next.onVideoUnavailable &&
     prev.videoTransport === next.videoTransport &&
     prev.videoPlaying === next.videoPlaying &&
+    prev.videoSelected === next.videoSelected &&
     prev.externalCamera === next.externalCamera &&
     prev.onCameraChange === next.onCameraChange &&
     prev.externalZoom?.zoom === next.externalZoom?.zoom &&

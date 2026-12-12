@@ -1,6 +1,6 @@
 import { useTranslation, type MessageKey } from '../i18n/useTranslation';
 import React, { useState, useEffect, FC, useCallback, useMemo, useRef } from 'react';
-import { X, Repeat, ArrowLeft, Play, Pause, Link2 } from 'lucide-react';
+import { X, Repeat, ArrowLeft, Play, Pause, Link2, CircleDashed } from 'lucide-react';
 import { useImageStore } from '../store/useImageStore';
 import { BaseMetadata, ComparisonAdvancedSettings, ComparisonLayoutMode, ComparisonModalProps, IndexedImage, ZoomState, ComparisonViewMode } from '../types';
 import { useComparisonField, useComparisonUIStore } from '../store/useComparisonUIStore';
@@ -14,6 +14,7 @@ import { getComparisonDirectories } from '../services/comparisonDirectories';
 import { VisualComparisonMetrics } from '../utils/visualComparison';
 import { useComparisonVideoPlayback } from '../hooks/useComparisonVideoPlayback';
 import { isTypingElement } from '../utils/hotkeyUtils';
+import { VideoScrubWheel } from './VideoScrubWheel';
 
 export const getComparisonMetadataReference = (
   comparisonImages: IndexedImage[],
@@ -70,10 +71,17 @@ export const ComparisonSurface: FC<ComparisonModalProps & { onGenerate?: (reques
   const metadataScrollRefs = useRef<Map<number, HTMLDivElement>>(new Map());
   const isSyncingMetadataScroll = useRef(false);
   const [syncVideoEnabled, setSyncVideoEnabled] = useComparisonField('syncVideoEnabled');
+  const [showVideoScrubWheel, setShowVideoScrubWheel] = useComparisonField('showVideoScrubWheel');
   const videoIds = useMemo(() => comparisonImages.filter(image => isVideoFileName(image.name, image.fileType)).map(image => image.id), [comparisonImages]);
   const unlockVideo = useCallback(() => setSyncVideoEnabled(false), [setSyncVideoEnabled]);
   const videoPlayback = useComparisonVideoPlayback(videoIds, isOpen, syncVideoEnabled, unlockVideo);
   const videoTransport = syncVideoEnabled ? videoPlayback.lock?.transport : undefined;
+  const selectedVideo = videoPlayback.selected ? videoPlayback.elements.get(videoPlayback.selected) : undefined;
+  const wheelVideo = (videoTransport && videoPlayback.lock?.clockVideo) || selectedVideo;
+  const wheelVisible = Boolean(showVideoScrubWheel && wheelVideo);
+  const wheelTargetLabel = videoTransport
+    ? t('comparison.scrubSyncedVideos')
+    : comparisonImages.find(image => image.id === videoPlayback.selected)?.name ?? '';
 
   const [sync3DEnabled, setSync3DEnabled] = useComparisonField('sync3DEnabled');
   const [cameras3D] = useComparisonField('cameras3D');
@@ -288,7 +296,7 @@ export const ComparisonSurface: FC<ComparisonModalProps & { onGenerate?: (reques
             </button>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             {videoCount >= 2 && (
               <>
                 <button type="button"
@@ -318,6 +326,13 @@ export const ComparisonSurface: FC<ComparisonModalProps & { onGenerate?: (reques
                 </button>}
               </>
             )}
+            {videoCount > 0 && <button type="button" aria-expanded={wheelVisible}
+              aria-controls={wheelVisible ? 'comparison-scrub-controls' : undefined} disabled={!wheelVideo}
+              className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium disabled:opacity-50 ${wheelVisible ? 'border-blue-500 bg-blue-600 text-white' : 'border-gray-600 bg-gray-700/50 text-gray-300 hover:bg-gray-700'}`}
+              onClick={() => setShowVideoScrubWheel(show => !show)}>
+              <CircleDashed aria-hidden="true" size={16} />
+              {t('comparison.scrubWheel')}
+            </button>}
             {supportsSync && <button
               onClick={() => { const enabled = !activeSync; setSyncEnabled(enabled); if (models.length >= 2) setSync3DEnabled(enabled); }}
               disabled={!isSideBySide}
@@ -534,7 +549,7 @@ export const ComparisonSurface: FC<ComparisonModalProps & { onGenerate?: (reques
         ) : (
           <div className="h-full overflow-auto bg-gray-950 p-2">
             <div
-              className={`grid h-full min-h-[60vh] gap-2 ${layoutMode === 'grid' ? 'grid-cols-1 md:grid-cols-2 auto-rows-fr' : ''}`}
+              className={`grid h-full ${wheelVisible ? 'min-h-0' : 'min-h-[60vh]'} gap-2 ${layoutMode === 'grid' ? 'grid-cols-1 md:grid-cols-2 auto-rows-fr' : ''}`}
               style={
                 layoutMode === 'strip'
                   ? {
@@ -557,6 +572,7 @@ export const ComparisonSurface: FC<ComparisonModalProps & { onGenerate?: (reques
                     onVideoUnavailable={unlockVideo}
                     videoTransport={videoTransport}
                     videoPlaying={videoTransport ? videoPlayback.state.playing : undefined}
+                    videoSelected={wheelVisible && !videoTransport && videoPlayback.selected === image.id}
                     externalCamera={cameras3D[image.id]}
                     onCameraChange={(camera, interacted) => update3DCamera(image.id, camera, interacted)}
                     directoryPath={directoryPathById.get(image.directoryId) || ''}
@@ -576,6 +592,14 @@ export const ComparisonSurface: FC<ComparisonModalProps & { onGenerate?: (reques
           </div>
         )}
       </div>
+
+      {wheelVisible && wheelVideo && <VideoScrubWheel
+        key={videoTransport ? 'locked-videos' : videoPlayback.selected}
+        video={wheelVideo}
+        transport={videoTransport}
+        targetLabel={wheelTargetLabel}
+        playDisabled={Boolean(videoTransport && videoPlayback.state.canContinue)}
+      />}
 
       <div className="bg-gray-900/50 border-t border-gray-700 p-4 overflow-y-auto max-h-[40vh]">
         {supportsOverlayModes && visualMetrics && (

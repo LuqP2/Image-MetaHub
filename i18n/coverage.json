@@ -72,6 +72,7 @@
   "comparison": {
     "paths": [
       "components/ComparisonSurface.tsx",
+      "components/VideoScrubWheel.tsx",
       "components/ComparisonOverlayView.tsx",
       "components/ComparisonMetadataPanel.tsx"
     ],

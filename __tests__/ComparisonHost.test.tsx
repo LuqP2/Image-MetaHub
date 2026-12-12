@@ -49,6 +49,19 @@ describe('comparison host transfer', () => {
     expect(JSON.parse(screen.getByTestId('surface').getAttribute('data-ui')!)).toEqual(remoteUI);
     expect(useImageStore.getState().comparisonImages).toHaveLength(2);
   });
+  it('transfers the wheel and video lock preferences to the detached comparison and back', async () => {
+    render(<ComparisonHost isOpen onClose={vi.fn()} />);
+    act(() => useComparisonUIStore.setState({ ui: { ...defaultComparisonUI(), showVideoScrubWheel: true } }));
+    fireEvent.click(screen.getByText('Detach'));
+    await waitFor(() => expect(screen.queryByTestId('surface')).toBeNull());
+    const { sessionId, ui } = mocks.open.mock.calls[0][0];
+    expect(ui).toMatchObject({ showVideoScrubWheel: true, syncVideoEnabled: false });
+    act(() => {
+      mocks.listener?.({ sessionId, type: 'command', command: { type: 'ui', ui: { ...ui, showVideoScrubWheel: false, syncVideoEnabled: true } } });
+      mocks.listener?.({ sessionId, type: 'returned' });
+    });
+    expect(useComparisonUIStore.getState().ui).toMatchObject({ showVideoScrubWheel: false, syncVideoEnabled: true });
+  });
   it('retains inline comparison when native opening fails', async () => {
     mocks.open.mockResolvedValue({ success: false, error:'ERR_FAILED' });
     render(<ComparisonHost isOpen onClose={vi.fn()} />); fireEvent.click(screen.getByText('Detach'));

@@ -31,7 +31,7 @@ export async function runComparisonPackagedSmoke({ app, BrowserWindow, ipcMain, 
   ipcMain.handle('get-theme', () => ({ shouldUseDarkColors: true }));
   const settingsWindows = new Set();
   registerComparisonIpc({ settingsWindows, ipcMain, BrowserWindow, getMainWindow: () => main, preloadPath: path.join(app.getAppPath(), 'preload.js'), indexPath: path.join(app.getAppPath(), 'dist', 'index.html'), isDev: false, configureNavigation: window => { window.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); }, presentWindow: () => {} });
-  const ui = { sync3DEnabled: true, cameras3D: {}, last3DImageId: null, syncEnabled: true, sharedZoom: { zoom: 1, x: 0, y: 0 }, paneZooms: {}, isMetadataExpanded: true, viewMode: 'side-by-side', layoutMode: 'grid', metadataViewMode: 'standard', activeMetadataIndex: null, advancedSettings: { threshold: 18, opacity: 65, baseMode: 'left', flickerSpeedMs: 700, loupeSize: 220, loupeZoom: 2, showLabels: true } };
+  const ui = { syncVideoEnabled: false, showVideoScrubWheel: false, sync3DEnabled: true, cameras3D: {}, last3DImageId: null, syncEnabled: true, sharedZoom: { zoom: 1, x: 0, y: 0 }, paneZooms: {}, isMetadataExpanded: true, viewMode: 'side-by-side', layoutMode: 'grid', metadataViewMode: 'standard', activeMetadataIndex: null, advancedSettings: { threshold: 18, opacity: 65, baseMode: 'left', flickerSpeedMs: 700, loupeSize: 220, loupeZoom: 2, showLabels: true } };
   const image = name => ({ id: `smoke::${name}`, name, directoryId: 'smoke', fileType: name.endsWith('.stl') ? 'model/stl' : mimeType(name), metadata: { normalizedMetadata: { prompt: 'Synthetic comparison fixture' } } });
   try {
     await main.loadURL('data:text/html,<html><body>Comparison functional smoke</body></html>');
@@ -60,19 +60,35 @@ export async function runComparisonPackagedSmoke({ app, BrowserWindow, ipcMain, 
           const start = Date.now();
           const poll = async () => {
             const videos = [...document.querySelectorAll('video')];
-            if (videos.length === ${videoCount} && videos.every(video => video.readyState >= 1 && video.controls && video.duration > 2)) {
+            const timelines = [...document.querySelectorAll('input[type=range][aria-label^="Seek "]')];
+            const button = label => [...document.querySelectorAll('button')].find(element => element.textContent.trim() === label);
+            const waitFor = async condition => {
+              const started = Date.now();
+              while (!condition() && Date.now() - started < 3000) await new Promise(done => setTimeout(done, 30));
+              return condition();
+            };
+            if (videos.length === ${videoCount} && timelines.length === videos.length && timelines.every(slider => !slider.disabled) && videos.every(video => video.readyState >= 1 && video.duration > 2)) {
               try {
                 const [first, second] = videos;
                 const seek = new Promise(done => first.addEventListener('seeked', done, { once: true }));
-                first.currentTime = 1;
+                timelines[0].focus();
+                timelines[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true, cancelable: true }));
                 await Promise.race([seek, new Promise((_, fail) => setTimeout(() => fail(new Error('Seek timed out')), 3000))]);
-                await first.play();
-                const playStarted = Date.now();
-                while (first.currentTime <= 1.05 && Date.now() - playStarted < 3000) await new Promise(done => setTimeout(done, 30));
+                first.parentElement.querySelector('[aria-label="Play video"]').click();
+                if (!await waitFor(() => first.currentTime > 1.05)) throw new Error('Independent playback did not advance');
                 first.pause();
-                if (first.currentTime <= 1.05 || (second && (!second.paused || second.currentTime !== 0))) throw new Error('Independent playback failed');
-                const diff = [...document.querySelectorAll('button')].find(button => button.textContent === 'Diff Map');
-                if (!diff?.disabled) throw new Error('Video pixel differences enabled');
+                if (second && (!second.paused || second.currentTime !== 0)) throw new Error('Independent playback failed');
+                if (second) {
+                  if (!await waitFor(() => button('Lock Sync') && !button('Lock Sync').disabled)) throw new Error('Lock Sync stayed disabled');
+                  button('Lock Sync').click();
+                  if (!await waitFor(() => Math.abs(first.currentTime - second.currentTime) < 0.02 && second.currentTime > 1)) throw new Error('Lock Sync did not align playback');
+                  button('Scrub Wheel').click();
+                  if (!await waitFor(() => document.querySelector('#comparison-scrub-controls [role=slider]'))) throw new Error('Scrub wheel did not open');
+                  const position = first.currentTime;
+                  document.querySelector('#comparison-scrub-controls [role=slider]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
+                  if (!await waitFor(() => videos.every(video => Math.abs(video.currentTime - (position - 0.1)) < 0.02))) throw new Error('Scrub wheel did not seek both videos');
+                }
+                if (!button('Diff Map')?.disabled) throw new Error('Video pixel differences enabled');
                 resolve(true);
               } catch (error) { reject(error); }
               return;

@@ -141,6 +141,7 @@ export function createLockedVideoPlayback(
   const transport: VideoTransport = { getTime: currentTime, getDuration: duration, isPlaying: () => playing, seek, play, pause, setRate };
   return {
     transport,
+    get clockVideo() { return leader; },
     start() {
       const rate = reference.playbackRate;
       pause();

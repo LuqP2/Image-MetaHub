@@ -1707,6 +1707,7 @@ export interface ComparisonPaneProps {
   onVideoUnavailable?: () => void;
   videoTransport?: import('./hooks/useVideoScrub').VideoTransport;
   videoPlaying?: boolean;
+  videoSelected?: boolean;
   image: IndexedImage;
   directoryPath: string;
   syncEnabled: boolean;

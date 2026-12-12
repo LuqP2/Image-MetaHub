@@ -159,6 +159,42 @@ it('corrects sustained drift and releases the lock when a source fails', async (
   }
 });
 
+it('shows a single shared wheel, targets the last selected pane, and keeps playing when hidden', async () => {
+  const { elements: [first, second], cleanup } = await renderComparisonVideos([8, 12]);
+  try {
+    const toggle = screen.getByRole('button', { name: 'Scrub Wheel' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(toggle);
+    const wheel = screen.getByRole('slider', { name: 'Scrub position' });
+    expect(wheel.closest('[aria-label="Scrub Wheel"]')?.querySelector('video')).toBeNull();
+    fireEvent.keyDown(wheel, { key: 'ArrowRight' });
+    expect(first.element.currentTime).toBe(0.1);
+    expect(second.element.currentTime).toBe(0);
+
+    fireEvent.focus(screen.getByRole('slider', { name: `Seek ${second.name}` }));
+    fireEvent.click(screen.getByRole('button', { name: 'Step forward' }));
+    expect(first.element.currentTime).toBe(0.1);
+    expect(second.element.currentTime).toBe(0.1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Lock Sync' }));
+    const lockedWheel = screen.getByRole('slider', { name: 'Scrub position' });
+    vi.spyOn(lockedWheel, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 100, height: 100 } as DOMRect);
+    fireEvent.click(screen.getByRole('button', { name: 'Play All' }));
+    fireEvent.pointerDown(lockedWheel, { button: 0, pointerId: 1, clientX: 100, clientY: 50 });
+    fireEvent.pointerMove(lockedWheel, { pointerId: 1, clientX: 50, clientY: 100 });
+    fireEvent.pointerUp(lockedWheel, { pointerId: 1, clientX: 50, clientY: 100 });
+    expect(first.element.currentTime).toBeCloseTo(1.1);
+    expect(second.element.currentTime).toBeCloseTo(1.1);
+    expect(first.play).toHaveBeenCalledTimes(2);
+    expect(second.play).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(toggle);
+    expect(screen.queryByRole('slider', { name: 'Scrub position' })).toBeNull();
+    expect(first.element.paused).toBe(false);
+    expect(second.element.paused).toBe(false);
+  } finally { cleanup(); }
+});
+
 it('starts the compared videos in one click once all video sources are available', async () => {
   const first = boardImage('first.webm');
   const second = boardImage('second.webm');
