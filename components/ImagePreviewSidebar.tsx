@@ -1,3 +1,4 @@
+import { InlineVideoPlayer } from './VideoControls';
 import { useTranslation } from '../i18n/useTranslation';
 import React, { useCallback, useEffect, useMemo, useRef, useState, FC } from 'react';
 import { motion } from 'framer-motion';
@@ -625,14 +626,12 @@ const ImagePreviewSidebar: React.FC<ImagePreviewSidebarProps> = ({
                 {openExternalMediaError && <p className="max-w-md text-xs text-red-300">{openExternalMediaError}</p>}
               </div>
             ) : isVideo ? (
-              <video
-                src={imageUrl}
-                className="max-w-full max-h-96 object-contain"
-                controls
-                playsInline
-                poster={preferredThumbnailUrl ?? undefined}
-                {...videoDiagnostics}
-              />
+              <InlineVideoPlayer key={imageUrl} label={activeImage.name} videoProps={{
+                src: imageUrl,
+                className: 'max-w-full max-h-96 object-contain',
+                poster: preferredThumbnailUrl ?? undefined,
+                ...videoDiagnostics,
+              }} />
             ) : (
               <img src={imageUrl} alt={activeImage.name} className="max-w-full max-h-96 object-contain image-alpha-grid" />
             )

@@ -103,6 +103,7 @@
       "components/ExrViewer.tsx",
       "components/Model3DViewer.tsx",
       "components/AudioPlayer.tsx",
+      "components/VideoControls.tsx",
       "components/ImageModal.tsx",
       "components/ImageNotes.tsx",
       "components/ImageAdjustmentPanel.tsx",

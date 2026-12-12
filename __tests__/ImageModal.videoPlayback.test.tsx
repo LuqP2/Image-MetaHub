@@ -154,6 +154,48 @@ describe('ImageModal video playback controls', () => {
     expect(pausedVideo.autoplay).toBe(false);
   });
 
+  it('scrubs to fractional times and consumes timeline arrows before viewer navigation', async () => {
+    const onNavigateNext = vi.fn();
+    const { video } = await renderVideoModal({ onNavigateNext });
+    const timeline = screen.getByRole('slider', { name: 'Seek video' });
+    expect(timeline).toHaveProperty('disabled', true);
+    Object.defineProperty(video, 'duration', { value: 12.25, configurable: true });
+    fireEvent.loadedMetadata(video);
+
+    const play = vi.spyOn(video, 'play').mockResolvedValue(undefined);
+    const pause = vi.spyOn(video, 'pause').mockImplementation(() => {});
+    Object.defineProperty(video, 'paused', { value: false, configurable: true });
+    fireEvent.pointerDown(timeline, { button: 0, pointerId: 4 });
+    fireEvent.change(timeline, { target: { value: '4.28' } });
+    fireEvent.change(timeline, { target: { value: '4.52' } });
+    expect(pause).toHaveBeenCalledOnce();
+    expect(video.currentTime).toBe(0);
+    fireEvent.pointerUp(window, { pointerId: 4 });
+    expect(video.currentTime).toBe(4.52);
+    expect(timeline.getAttribute('aria-valuetext')).toBe('0:04.52');
+    expect(play).toHaveBeenCalledOnce();
+
+    Object.defineProperty(video, 'paused', { value: true, configurable: true });
+    fireEvent.keyDown(timeline, { key: 'ArrowRight' });
+    expect(video.currentTime).toBeCloseTo(4.62);
+    fireEvent.keyDown(timeline, { key: 'ArrowLeft', shiftKey: true });
+    expect(video.currentTime).toBeCloseTo(3.62);
+    expect(onNavigateNext).not.toHaveBeenCalled();
+    expect(play).toHaveBeenCalledOnce();
+  });
+
+  it('offers three playback speeds and defaults to normal speed', async () => {
+    const { video } = await renderVideoModal();
+    const speed = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Playback speed' });
+    expect(Array.from(speed.options, option => option.value)).toEqual(['0.5', '1', '1.5']);
+    expect(speed.value).toBe('1');
+    fireEvent.change(speed, { target: { value: '0.5' } });
+    expect(video.playbackRate).toBe(0.5);
+    fireEvent.rateChange(video);
+    fireEvent.change(speed, { target: { value: '1.5' } });
+    expect(video.playbackRate).toBe(1.5);
+  });
+
   it('cycles the repeat button through off, all and one', async () => {
     await renderVideoModal();
 

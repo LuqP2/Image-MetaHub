@@ -1,3 +1,4 @@
+import { VideoSpeed, VideoTimeline, useVideoState } from './VideoControls';
 import { formatMessage } from '../i18n/messages.mjs';
 import { useTranslation, type MessageKey } from '../i18n/useTranslation';
 import RelatedImagesMenu from './contextMenu/RelatedImagesMenu';
@@ -597,13 +598,6 @@ const MetadataItem: FC<{ label: string; value?: string | number | any[]; isPromp
   );
 };
 
-const formatTime = (seconds: number) => {
-  if (!Number.isFinite(seconds)) return '0:00';
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
-  return `${mins}:${secs.toString().padStart(2, '0')}`;
-};
-
 const VideoPlayer: React.FC<{
   src: string;
   poster?: string;
@@ -613,18 +607,18 @@ const VideoPlayer: React.FC<{
   onCanPlay?: React.ReactEventHandler<HTMLVideoElement>;
   onPlaying?: React.ReactEventHandler<HTMLVideoElement>;
   onEnded?: React.ReactEventHandler<HTMLVideoElement>;
+  onRateChange?: (rate: number) => void;
   externalPath?: string | null;
   diagnostics?: Omit<MediaDiagnosticsContext, 'mediaKind' | 'src'>;
   hasAudioTrack?: boolean;
-}> = ({ src, poster, autoPlay = true, onContextMenu, onLoadedMetadata, onCanPlay, onPlaying, onEnded, externalPath, diagnostics, hasAudioTrack = false }) => {
+}> = ({ src, poster, autoPlay = true, onContextMenu, onLoadedMetadata, onCanPlay, onPlaying, onEnded, onRateChange, externalPath, diagnostics, hasAudioTrack = false }) => {
   const { t } = useTranslation();
-  const videoRef = React.useRef<HTMLVideoElement>(null);
+  const [video, setVideo] = useState<HTMLVideoElement | null>(null);
+  const { rate } = useVideoState(video);
   const containerRef = React.useRef<HTMLDivElement>(null);
   const [audioRendererFailed, setAudioRendererFailed] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
   const [isHovering, setIsHovering] = useState(false);
   const handleAudioRendererError = useCallback(() => {
     setAudioRendererFailed(true);
@@ -658,14 +652,13 @@ const VideoPlayer: React.FC<{
   }, [src]);
 
   useEffect(() => {
-    if (videoRef.current) {
-      videoRef.current.volume = volume;
-      videoRef.current.muted = isMuted;
-      // Native loop only covers "repeat one". It also suppresses the `ended` event, which is
-      // what the parent relies on to advance for "repeat all" / shuffle.
-      videoRef.current.loop = repeatMode === 'one';
+    if (video) {
+      video.volume = volume;
+      video.muted = isMuted;
+      // Repeat-all and shuffle still need the native ended event.
+      video.loop = repeatMode === 'one';
     }
-  }, [volume, isMuted, repeatMode]);
+  }, [video, volume, isMuted, repeatMode]);
 
   useEffect(() => {
      localStorage.setItem('video_player_volume', volume.toString());
@@ -674,14 +667,10 @@ const VideoPlayer: React.FC<{
 
   const togglePlay = useCallback((e?: React.MouseEvent) => {
     e?.stopPropagation();
-    if (videoRef.current) {
-      if (videoRef.current.paused) {
-        videoRef.current.play().catch(console.error);
-      } else {
-        videoRef.current.pause();
-      }
-    }
-  }, []);
+    if (!video) return;
+    if (video.paused) void video.play().catch(() => {});
+    else video.pause();
+  }, [video]);
 
   const toggleMute = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
@@ -709,26 +698,6 @@ const VideoPlayer: React.FC<{
     : repeatMode === 'all'
       ? t('imageViewer.media.repeatAllHint')
       : t('imageViewer.media.repeatOffHint');
-
-  const handleTimeUpdate = () => {
-    if (videoRef.current) {
-      setCurrentTime(videoRef.current.currentTime);
-    }
-  };
-
-  const handleLoadedMetadata = () => {
-    if (videoRef.current) {
-      setDuration(videoRef.current.duration);
-    }
-  };
-
-  const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const time = parseFloat(e.target.value);
-    if (videoRef.current) {
-      videoRef.current.currentTime = time;
-      setCurrentTime(time);
-    }
-  };
 
   const handleVolumeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const newVol = parseFloat(e.target.value);
@@ -787,7 +756,7 @@ const VideoPlayer: React.FC<{
       onContextMenu={onContextMenu}
     >
       <video
-        ref={videoRef}
+        ref={setVideo}
         src={src}
         className="max-w-full max-h-full object-contain"
         poster={poster}
@@ -795,10 +764,8 @@ const VideoPlayer: React.FC<{
         preload="metadata"
         playsInline
         onLoadStart={mediaDiagnostics.onLoadStart}
-        onTimeUpdate={handleTimeUpdate}
         onLoadedMetadata={(event) => {
           mediaDiagnostics.onLoadedMetadata(event);
-          handleLoadedMetadata();
           onLoadedMetadata?.(event);
         }}
         onCanPlay={(event) => {
@@ -814,6 +781,7 @@ const VideoPlayer: React.FC<{
           setIsPlaying(true);
         }}
         onPause={() => setIsPlaying(false)}
+        onRateChange={event => onRateChange?.(event.currentTarget.playbackRate)}
         onError={mediaDiagnostics.onError}
         onStalled={mediaDiagnostics.onStalled}
         onSuspend={mediaDiagnostics.onSuspend}
@@ -842,22 +810,11 @@ const VideoPlayer: React.FC<{
 
       {/* Controls Overlay */}
       <div
-        className={`absolute bottom-0 left-0 right-0 z-30 p-4 bg-gradient-to-t from-black/90 via-black/60 to-transparent transition-opacity duration-300 ${isHovering || !isPlaying ? 'opacity-100' : 'opacity-0'}`}
+        className={`absolute bottom-0 left-0 right-0 z-30 p-4 bg-gradient-to-t from-black/90 via-black/60 to-transparent transition-opacity duration-300 ${isHovering || !isPlaying ? 'opacity-100' : 'opacity-0 focus-within:opacity-100'}`}
         onClick={(e) => e.stopPropagation()} // Prevent clicking controls from toggling play
       >
-        {/* Progress Bar */}
-        <div className="w-full mb-2 flex items-center gap-2 group/progress">
-            <span className="text-xs font-mono text-gray-300">{formatTime(currentTime)}</span>
-            <input
-                type="range"
-                min={0}
-                max={duration || 100}
-                value={currentTime}
-                onChange={handleSeek}
-                aria-label={t('imageViewer.media.seekVideo')}
-                className="flex-1 h-1 bg-gray-600 rounded-lg appearance-none cursor-pointer hover:h-2 transition-all accent-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-            />
-            <span className="text-xs font-mono text-gray-300">{formatTime(duration)}</span>
+        <div className="mb-2">
+          <VideoTimeline key={src} video={video} />
         </div>
 
         {/* Buttons Row */}
@@ -895,6 +852,7 @@ const VideoPlayer: React.FC<{
             </div>
 
             <div className="flex items-center gap-4">
+                <VideoSpeed rate={rate} onChange={value => { if (video) video.playbackRate = value; }} />
                 <button
                   onClick={toggleShuffle}
                   className={`transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded ${isShuffling ? 'text-blue-400' : 'text-gray-400 hover:text-white'}`}
@@ -988,6 +946,7 @@ const ImageModal: React.FC<ImageModalProps> = ({
   const [isSlideshowMode, setIsSlideshowMode] = useState(false);
   const [isSlideshowPlaying, setIsSlideshowPlaying] = useState(false);
   const [slideshowVideoDuration, setSlideshowVideoDuration] = useState<number | null>(null);
+  const [slideshowVideoRate, setSlideshowVideoRate] = useState(1);
   // Set when repeat-all/shuffle advanced us because a video ended: the item we land on must keep
   // playing even if auto-play is off, otherwise those modes would just park on a paused video.
   const [isChainedPlayback, setIsChainedPlayback] = useState(false);
@@ -3090,7 +3049,7 @@ const ImageModal: React.FC<ImageModalProps> = ({
 
     const intervalDelayMs = slideshowIntervalSeconds * 1000;
     const videoDelayMs = isVideo && slideshowVideoDuration && Number.isFinite(slideshowVideoDuration)
-      ? (slideshowVideoDuration + 0.5) * 1000
+      ? (slideshowVideoDuration / slideshowVideoRate + 0.5) * 1000
       : 0;
     const delayMs = Math.max(intervalDelayMs, videoDelayMs);
 
@@ -3116,6 +3075,7 @@ const ImageModal: React.FC<ImageModalProps> = ({
     onNavigateNext,
     slideshowIntervalSeconds,
     slideshowVideoDuration,
+    slideshowVideoRate,
     totalImages,
   ]);
 
@@ -3897,6 +3857,7 @@ const ImageModal: React.FC<ImageModalProps> = ({
                   onLoadedMetadata={(event) => {
                     const duration = event.currentTarget.duration;
                     setSlideshowVideoDuration(Number.isFinite(duration) && duration > 0 ? duration : null);
+                    setSlideshowVideoRate(event.currentTarget.playbackRate);
                     markPerformanceFlow(diagnosticsFlowId, 'video-loadedmetadata', { imageId: image.id });
                   }}
                   onCanPlay={() => markPerformanceFlow(diagnosticsFlowId, 'video-canplay', { imageId: image.id })}
@@ -3911,6 +3872,7 @@ const ImageModal: React.FC<ImageModalProps> = ({
                       });
                     }
                   }}
+                  onRateChange={setSlideshowVideoRate}
                   onEnded={handleVideoEnded}
                 />
               </div>
