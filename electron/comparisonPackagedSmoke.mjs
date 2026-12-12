@@ -45,7 +45,7 @@ export async function runComparisonPackagedSmoke({ app, BrowserWindow, ipcMain, 
     assert(canceled.closed.success && canceled.opened.cancelled && !canceled.opened.success, 'Pending opening was not canceled.');
     assert(BrowserWindow.getAllWindows().length === 1, 'Canceled comparison left a native window behind.');
     for (const names of [['one.png', 'two.png'], ['one.png', 'two.png', 'small.stl', 'large.stl'], ['small.stl', 'large.stl'], ['one.webm', 'two.webm'], ['one.png', 'two.webm']]) {
-      const snapshot = { sessionId: `smoke-${names.length}-${names[0]}`, images: names.map(image), directories: [{ id: 'smoke', name: 'Library', path: library }], ui };
+      const snapshot = { sessionId: `smoke-${names.join('-')}`, images: names.map(image), directories: [{ id: 'smoke', name: 'Library', path: library }], ui };
       const result = await main.webContents.executeJavaScript(`window.electronAPI.comparison.open(${JSON.stringify(snapshot)})`);
       assert(result.success, `Comparison did not open: ${result.error}`);
       const viewer = BrowserWindow.getAllWindows().find(window => window !== main);
