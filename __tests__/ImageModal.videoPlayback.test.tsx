@@ -154,6 +154,28 @@ describe('ImageModal video playback controls', () => {
     expect(pausedVideo.autoplay).toBe(false);
   });
 
+  it('pauses and steps one frame in either direction using the video frame rate', async () => {
+    const image = createVideo('clip-24fps');
+    image.metadata = { ...image.metadata, normalizedMetadata: { video: { frame_rate: 24 } } };
+    const { video } = await renderVideoModal({ image });
+    Object.defineProperty(video, 'duration', { value: 12 });
+    video.currentTime = 3;
+    let paused = false;
+    Object.defineProperty(video, 'paused', { get: () => paused });
+    const pause = vi.spyOn(video, 'pause').mockImplementation(() => { paused = true; });
+    fireEvent.loadedMetadata(video);
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Seek video' }), { key: '>', shiftKey: true });
+    expect(pause).toHaveBeenCalledOnce();
+    expect(Math.floor(video.currentTime * 24)).toBe(73);
+    fireEvent.keyDown(window, { key: '<', shiftKey: true });
+    expect(Math.floor(video.currentTime * 24)).toBe(72);
+    fireEvent.keyDown(window, { key: '<', shiftKey: true, repeat: true });
+    expect(Math.floor(video.currentTime * 24)).toBe(71);
+    video.currentTime = 0;
+    fireEvent.keyDown(window, { key: '<', shiftKey: true });
+    expect(video.currentTime).toBe(0);
+  });
+
   it('scrubs to fractional times and consumes timeline arrows before viewer navigation', async () => {
     const onNavigateNext = vi.fn();
     const { video } = await renderVideoModal({ onNavigateNext });
