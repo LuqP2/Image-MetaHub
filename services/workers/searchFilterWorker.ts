@@ -10,6 +10,10 @@ type WorkerMessage =
       };
     }
   | {
+      type: 'updateDataset';
+      payload: { previousVersion: number; datasetVersion: number; images: SearchWorkerImage[] };
+    }
+  | {
       type: 'compute';
       payload: {
         criteriaKey: string;
@@ -50,6 +54,7 @@ type CompletePayload = Extract<WorkerResponse, { type: 'complete' }>['payload'];
 
 let datasetVersion = -1;
 let workerImages: SearchWorkerImage[] = [];
+let positionById = new Map<string, number>();
 
 self.onmessage = (event: MessageEvent<WorkerMessage>) => {
   const message = event.data;
@@ -57,6 +62,20 @@ self.onmessage = (event: MessageEvent<WorkerMessage>) => {
   try {
     if (message.type === 'syncDataset') {
       workerImages = message.payload.images;
+      positionById = new Map(workerImages.map((image, index) => [image.id, index]));
+      datasetVersion = message.payload.datasetVersion;
+      return;
+    }
+
+    if (message.type === 'updateDataset') {
+      if (message.payload.previousVersion !== datasetVersion) {
+        postError('Search dataset is out of sync.');
+        return;
+      }
+      for (const image of message.payload.images) {
+        const position = positionById.get(image.id);
+        if (position !== undefined) workerImages[position] = image;
+      }
       datasetVersion = message.payload.datasetVersion;
       return;
     }

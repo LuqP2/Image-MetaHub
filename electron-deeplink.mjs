@@ -17,6 +17,10 @@ const packagedProvenanceSmokeEnabled = app.isPackaged
 const packagedSavedPromptSmokeEnabled = app.isPackaged
   && process.env.IMH_PACKAGED_SAVED_PROMPT_SMOKE === '1';
 const packagedCanvasSmokeEnabled = app.isPackaged && (process.env.IMH_PACKAGED_CANVAS_SMOKE === '1' || process.env.IMH_PACKAGED_COMPARE_SMOKE === '1');
+const metadataMigrationSmokeRoot = process.env.IMH_PACKAGED_METADATA_MIGRATION_SMOKE_ROOT;
+const packagedMetadataMigrationSmokeEnabled = app.isPackaged && metadataMigrationSmokeRoot
+  && path.basename(metadataMigrationSmokeRoot).startsWith('imh-metadata-migration-smoke-')
+  && path.resolve(app.getPath('userData')) === path.resolve(metadataMigrationSmokeRoot, 'profile');
 let portableStartupError = null;
 
 try {
@@ -135,6 +139,8 @@ function dispatchTarget(target) {
 }
 
 function registerProtocol() {
+  if (packagedMetadataMigrationSmokeEnabled) return false;
+
   try {
     if (process.defaultApp) {
       const entry = process.argv[1] ? path.resolve(process.argv[1]) : path.join(__dirname, 'electron-deeplink.mjs');
@@ -148,7 +154,8 @@ function registerProtocol() {
 }
 
 if (!portableStartupError) {
-  const lock = packagedProvenanceSmokeEnabled || packagedSavedPromptSmokeEnabled || packagedCanvasSmokeEnabled || app.requestSingleInstanceLock();
+  const lock = packagedProvenanceSmokeEnabled || packagedSavedPromptSmokeEnabled || packagedCanvasSmokeEnabled
+    || packagedMetadataMigrationSmokeEnabled || app.requestSingleInstanceLock();
 
   if (!lock) {
     app.quit();

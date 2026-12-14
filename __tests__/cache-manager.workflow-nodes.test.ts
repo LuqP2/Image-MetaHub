@@ -48,7 +48,7 @@ describe('cacheManager workflowNodes hydration', () => {
     });
   });
 
-  it('preserves workflowNodes when hydrating unchanged cached images', async () => {
+  it('preserves workflowNodes and the source revision when hydrating a legacy cache', async () => {
     window.electronAPI = {
       getCacheSummary: vi.fn().mockResolvedValue({
         success: true,
@@ -58,7 +58,7 @@ describe('cacheManager workflowNodes hydration', () => {
           directoryName: 'Library',
           lastScan: Date.now(),
           imageCount: 1,
-          parserVersion: PARSER_VERSION,
+          parserVersion: PARSER_VERSION - 1,
           metadata: [
             {
               id: 'dir-1::a.png',
@@ -88,6 +88,7 @@ describe('cacheManager workflowNodes hydration', () => {
     expect(diff.newAndModifiedFiles).toEqual([]);
     expect(diff.cachedImages).toHaveLength(1);
     expect(diff.cachedImages[0].workflowNodes).toEqual(['KSampler', 'LoraLoader']);
+    expect(diff.cachedImages[0].metadataParserRevision).toBe(PARSER_VERSION - 1);
   });
 
   it('updates cached metadata entries for reparsed images', async () => {

@@ -924,7 +924,6 @@ export const useImageStore = create<ImageState>((set, get) => {
     const FORCE_FLUSH_PENDING_IMAGES_THRESHOLD = 2400;
     let pendingMergeQueue: IndexedImage[] = [];
     let pendingMergeTimer: ReturnType<typeof setTimeout> | null = null;
-    const MERGE_FLUSH_INTERVAL_MS = 250;
     const MERGE_FLUSH_INTERVAL_INDEXING_MS = 3000;
     const MERGE_FLUSH_INTERVAL_INDEXING_LARGE_MS = 15000;
     const MERGE_FLUSH_LARGE_THRESHOLD = 8000;
@@ -1078,6 +1077,7 @@ export const useImageStore = create<ImageState>((set, get) => {
             return;
         }
 
+        flushPendingImages(true);
         const updatesToMerge = pendingMergeQueue;
         pendingMergeQueue = [];
         if (pendingMergeTimer) {
@@ -1135,19 +1135,16 @@ export const useImageStore = create<ImageState>((set, get) => {
         if (pendingMergeTimer) {
             return;
         }
-        const isIndexing = get().indexingState === 'indexing';
-        const interval = isIndexing
-            ? (get().images.length >= MERGE_FLUSH_LARGE_THRESHOLD
-                ? MERGE_FLUSH_INTERVAL_INDEXING_LARGE_MS
-                : MERGE_FLUSH_INTERVAL_INDEXING_MS)
-            : MERGE_FLUSH_INTERVAL_MS;
+        const interval = get().images.length >= MERGE_FLUSH_LARGE_THRESHOLD
+            ? MERGE_FLUSH_INTERVAL_INDEXING_LARGE_MS
+            : MERGE_FLUSH_INTERVAL_INDEXING_MS;
         pendingMergeTimer = setTimeout(() => {
             flushPendingMerges();
         }, interval);
     };
 
-    const buildSearchWorkerDataset = (state: ImageState): SearchWorkerImage[] => {
-        return state.images.map(image => {
+    const buildSearchWorkerDataset = (state: ImageState, images = state.images): SearchWorkerImage[] => {
+        return images.map(image => {
             const record = toSearchWorkerImage(image);
             const notes = getSearchNotesOverride(state, image);
             if (notes !== undefined) record.notesText = getLibraryNotesText(image, notes);
@@ -2079,6 +2076,7 @@ export const useImageStore = create<ImageState>((set, get) => {
     ): Partial<ImageState> => {
         let images = currentState.images;
         let filteredImages = currentState.filteredImages;
+        const appliedUpdates: IndexedImage[] = [];
         const comparator = getActiveComparator(
             currentState.sortOrder,
             currentState.randomSeed,
@@ -2111,7 +2109,6 @@ export const useImageStore = create<ImageState>((set, get) => {
             // `images` (stale/removed id) or a duplicate id that got deduped
             // by updatesMap must not still count as "matching" below — that
             // used to insert phantom/duplicate rows into filteredImages.
-            const appliedUpdates: IndexedImage[] = [];
             images = images.map(img => {
                 const updated = updatesMap.get(img.id);
                 if (updated) {
@@ -2131,7 +2128,17 @@ export const useImageStore = create<ImageState>((set, get) => {
             }
         }
 
-        if (currentState.searchQuery) {
+        if (appliedUpdates.length > 0 && !delta.added?.length && !delta.removed?.size && searchWorker
+            && searchDatasetSourceImages === currentState.images && searchWorkerSyncedDatasetVersion === searchDatasetVersion) {
+            const previousVersion = searchDatasetVersion;
+            searchDatasetVersion += 1;
+            searchDatasetSourceImages = images;
+            searchWorkerSyncedDatasetVersion = searchDatasetVersion;
+            searchWorker.postMessage({
+                type: 'updateDataset',
+                payload: { previousVersion, datasetVersion: searchDatasetVersion, images: buildSearchWorkerDataset(currentState, appliedUpdates) },
+            });
+        } else if (currentState.searchQuery && images !== currentState.images) {
             invalidateSearchWorkerDataset();
         }
 
@@ -3068,11 +3075,11 @@ export const useImageStore = create<ImageState>((set, get) => {
                     }
                 }
 
-                // Startup reconciliation already has a catalog the user can browse.
-                // Keep only that directory's enrichment replacements out of React;
-                // edits and saves in other directories must remain immediately visible.
+                // Publish enrichment in batches during refresh so large libraries can
+                // show completed metadata without recomputing the view for every batch.
                 if (deferredUpdates.length > 0) {
                     pendingMergeQueue.push(...deferredUpdates);
+                    scheduleMergeFlush();
                 }
                 if (immediateUpdates.length === 0) {
                     return;

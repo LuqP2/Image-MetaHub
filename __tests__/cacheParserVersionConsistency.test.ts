@@ -1,14 +1,23 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { PARSER_VERSION } from '../services/cacheManager';
+import { CACHE_SCHEMA_VERSION, canReadMetadataCache } from '../utils/cacheSchemaVersion.js';
 
-describe('cache parser version consistency', () => {
-  it('uses the shared parser version in both renderer and Electron', () => {
+describe('metadata cache format compatibility', () => {
+  it('shares the structural version in the renderer and Electron', () => {
     const electronSource = fs.readFileSync(path.resolve(process.cwd(), 'electron.mjs'), 'utf8');
 
-    expect(PARSER_VERSION).toBe(18);
-    expect(electronSource).toContain("import { PARSER_VERSION } from './utils/parserVersion.js';");
-    expect(electronSource).not.toMatch(/const PARSER_VERSION\s*=/);
+    expect(electronSource).toContain("import { CACHE_SCHEMA_VERSION, canReadMetadataCache } from './utils/cacheSchemaVersion.js';");
+    expect(electronSource).not.toMatch(/parserVersion\s*!==/);
+  });
+
+  it('reads recognized legacy formats regardless of parser revision', () => {
+    for (const parserVersion of [7, 17, 18, 99]) {
+      const legacy = { parserVersion, chunkCount: 1 };
+      expect(canReadMetadataCache(legacy)).toBe(true);
+    }
+    expect(canReadMetadataCache({ metadata: [] })).toBe(true);
+    expect(canReadMetadataCache({ cacheSchemaVersion: CACHE_SCHEMA_VERSION + 1, chunkCount: 1 })).toBe(false);
+    expect(canReadMetadataCache({})).toBe(false);
   });
 });

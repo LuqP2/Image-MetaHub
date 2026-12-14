@@ -2,6 +2,7 @@
 /// <reference lib="dom.iterable" />
 import { readLosslessSeed } from '../utils/losslessSeed';
 import { IncrementalCacheWriter, type CacheImageMetadata } from './cacheManager';
+import { PARSER_VERSION } from '../utils/parserVersion.js';
 import { createEnrichmentCheckpoints } from './enrichmentCheckpoints';
 
 import { type IndexedImage, type Directory, type ImageMetadata, type BaseMetadata, type VideoMetadata, type VideoInfo, type AudioInfo, isInvokeAIMetadata, isAutomatic1111Metadata, isComfyUIMetadata, hasUsableComfyGraphMetadata, isSwarmUIMetadata, isEasyDiffusionMetadata, isEasyDiffusionJson, isMidjourneyMetadata, isNijiMetadata, isForgeMetadata, isDalleMetadata, isFireflyMetadata, isDreamStudioMetadata, isDrawThingsMetadata, ComfyUIMetadata, InvokeAIMetadata, SwarmUIMetadata, EasyDiffusionMetadata, EasyDiffusionJson, MidjourneyMetadata, NijiMetadata, ForgeMetadata, DalleMetadata, FireflyMetadata, DrawThingsMetadata, FooocusMetadata } from '../types';
@@ -2091,6 +2092,7 @@ if (normalizedMetadata && isModel3D) {
       seed: normalizedMetadata?.seed || null,
       dimensions: isModel3D ? undefined : (normalizedMetadata?.dimensions || `${normalizedMetadata?.width || 0}x${normalizedMetadata?.height || 0}`),
       workflowNodes,
+      metadataParserRevision: PARSER_VERSION,
       fileSize: normalizedFileSize,
       fileType: normalizedFileType,
       _metadataTruncated: metadataTruncationInfo.truncated,
@@ -2408,6 +2410,7 @@ export function compactRawMetadataForRuntime(
 
 function mapIndexedImageToCache(image: IndexedImage): CacheImageMetadata {
   return {
+    metadataParserRevision: image.metadataParserRevision ?? 0,
     id: image.id,
     name: image.name,
     metadataString: image.metadataString,
@@ -2881,6 +2884,7 @@ export async function processFiles(
     const merged: IndexedImage = {
       ...entry.image,
       metadata: enriched.metadata,
+      metadataParserRevision: enriched.metadataParserRevision,
       metadataString: enriched.metadataString,
       lastModified: enriched.lastModified,
       contentModifiedMs: enriched.contentModifiedMs,
@@ -3292,6 +3296,7 @@ export async function processFiles(
         ...image,
         metadata: runtimeMetadata.metadata,
         metadataString: runtimeMetadata.metadataString,
+        metadataParserRevision: PARSER_VERSION,
         models: normalizedMetadata.models || [],
         loras: normalizedMetadata.loras || [],
         sampler: normalizedMetadata.sampler || '',

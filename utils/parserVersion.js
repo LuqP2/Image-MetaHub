@@ -1,5 +1,3 @@
-// Shared by the Electron main process and renderer cache manager. Keep this
-// value monotonic whenever parser output changes so a newer cache is never
-// rejected by another process from the same build.
-// Reprocess ComfyUI metadata to recover prompts from native video exports and prompt enhancers.
+// Revision of newly parsed metadata. Existing records remain readable and are
+// reprocessed only when an explicit migration selects them.
 export const PARSER_VERSION = 18;

@@ -606,7 +606,6 @@ export function useImageLoader() {
             path: directory.path,
             lastScan: summary.lastScan,
             imageCount: summary.imageCount,
-            parserVersion: summary.parserVersion ?? 0,
         });
     }
 
@@ -692,6 +691,14 @@ export function useImageLoader() {
             return false;
         }
 
+        const reportEnrichmentProgress = (progress: { processed: number; total: number } | null) => {
+            setEnrichmentProgress(progress);
+            setDirectoryProgress(activeDirectory.id, progress && {
+                current: progress.processed,
+                total: progress.total,
+            });
+        };
+
         if (useLightweightReconcile) {
             console.warn(
                 `[startup-reconcile] Applying lightweight UI reconcile for ${activeDirectory.path}: ` +
@@ -761,6 +768,7 @@ export function useImageLoader() {
                         cacheWriter: null,
                         concurrency: useSettingsStore.getState().indexingConcurrency ?? 4,
                         fileStats: fileStatsMap,
+                        onEnrichmentProgress: reportEnrichmentProgress,
                         onEnrichmentBatch: (batch) => {
                             cacheUpserts.push(...batch);
                             mergeImages(batch);
@@ -806,7 +814,7 @@ export function useImageLoader() {
                 return false;
             } finally {
                 setDirectoryRefreshing(activeDirectory.id, false);
-                setEnrichmentProgress(null);
+                reportEnrichmentProgress(null);
                 setProgress(null);
             }
         }
@@ -884,6 +892,7 @@ export function useImageLoader() {
                         contentModifiedMs: img.contentModifiedMs ?? fileStatsMap.get(img.name)?.contentModifiedMs,
                     })),
                     fileStats: fileStatsMap,
+                    onEnrichmentProgress: reportEnrichmentProgress,
                     onEnrichmentBatch: (batch) => {
                         mergeImages(batch);
                     },
@@ -911,10 +920,10 @@ export function useImageLoader() {
             return false;
         } finally {
             setDirectoryRefreshing(activeDirectory.id, false);
-            setEnrichmentProgress(null);
+            reportEnrichmentProgress(null);
             setProgress(null);
         }
-    }, [addImages, mergeImages, provenanceIdentityForPath, refreshLineageDirectorySignature, removeImages, scheduleLineageRebuild, setDirectoryRefreshing, setEnrichmentProgress, setProgress, waitWhilePaused]);
+    }, [addImages, mergeImages, provenanceIdentityForPath, refreshLineageDirectorySignature, removeImages, scheduleLineageRebuild, setDirectoryProgress, setDirectoryRefreshing, setEnrichmentProgress, setProgress, waitWhilePaused]);
 
     const runIdleReconcileQueue = useCallback(async () => {
         if (idleReconcileRunningRef.current) {
@@ -986,7 +995,6 @@ export function useImageLoader() {
                     path: directory.path,
                     lastScan: cachedData.lastScan,
                     imageCount: cachedData.imageCount,
-                    parserVersion: cachedData.parserVersion ?? 0,
                 });
                 const isElectron = getIsElectron();
                 let totalLoaded = 0;
