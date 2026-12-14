@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.24.2] - [2026-12-14]
+
+### Added
+
+- **Synchronized Video Comparison**: Added Lock Sync in Video Compare to play, pause, seek, and adjust playback speed across compared videos together with automatic drift correction. When comparing videos of different lengths, locked playback pauses at the end of the shortest clip and offers a Continue longer videos action to keep playing the remaining clips.
+- **Video Compare Scrub Wheel**: Added a collapsible Scrub Wheel to Video Compare with horizontal dragging, mouse-wheel scrubbing, adjustable sensitivity using Ctrl, `0.1s` step buttons, keyboard stepping, play/pause controls, and centisecond time readouts. It controls all synced clips together when Lock Sync is enabled, or the selected video when unlocked.
+- **Image Viewer Jump-to-Image Navigation**: Click the position indicator (`1 / N`) in the Image Viewer or detached viewer windows to enter an image number and jump directly to that item in the current list.
+- **Prompt Library Folder Tabs & Manual Order**: Replaced the folder dropdown with horizontal folder tabs and added drag-and-drop organization to reorder folders, move prompts directly onto folder tabs, and arrange prompts in a persistent Manual order inside individual folders and Unfiled.
+- **Canvas Arrow Rotation, Labels & Adjustable Callouts**: Arrow shapes on Canvas can now be rotated freely to any angle using a drag handle and support inline text labels and styling. Callout shapes now include draggable handles to reposition both the pointer base along any edge and the pointer tip.
+
+### Improved
+
+- **Video Seeking, Frame Stepping & Playback Speed Controls**: Upgraded video timelines in the Image Viewer, Library preview sidebar, and Video Compare with smooth sub-second scrubbing, centisecond time displays, keyboard stepping (`Left`/`Right` by `0.1s`, `Shift` + arrow by `1s`, `Home`/`End`), and playback speed options (`0.5×`, `1×`, `1.5×`), with slideshow video timing adjusted for the active speed. Use `<` and `>` in the Image Viewer and Video Compare to pause and step backward or forward by one frame, including synchronized stepping when Lock Sync is enabled. Video Compare panes now share unified inline playback controls including mute, volume, speed, Picture-in-Picture, and fullscreen.
+- **Canvas 3D Framing & Custom Thumbnails**: Set thumbnail view is now supported for external 3D assets on Canvas, with the Use this view as thumbnail action moved to a dedicated footer bar shown only when editing a thumbnail view. Improved 3D camera framing so Fit frames the model from the current angle while Reset Camera restores the default view.
+- **Selective Metadata Cache Migrations**: Metadata parser updates no longer require rebuilding otherwise compatible library caches. Only files identified as potentially affected by specific parser changes are automatically reprocessed in the background, preserving existing metadata and keeping libraries accessible during updates. Migration progress is displayed in the Library footer, with controls to cancel and resume processing.
+- **Library Refresh & Search Responsiveness**: Metadata enrichment results now become available progressively during library refreshes, with visible processing progress. Search indexes receive incremental updates instead of rebuilding the entire searchable dataset when only a subset of records changes, improving responsiveness in large libraries.
+
+### Fixed
+
+- **ComfyUI Native Video & Prompt Enhancer Metadata**: Added metadata extraction for ComfyUI native video exports (`SaveVideo`, `SaveWEBM`, `CreateVideo`), including MP4 container `prompt`, `workflow`, and `comment` tags as well as LTXV/LTX-2, MiniMax Hailuo/H3, ByteDance2, and Wan API video nodes. Fixed prompt enhancer system instructions overriding the original user prompt, resolved workflow links by target input slot, and ensured actual video dimensions take precedence during indexing. Previously indexed files identified as affected are automatically reprocessed to recover missing or incorrect metadata.
+- **Detached Viewer Window Placement**: Fixed detached image viewer windows not reliably restoring to their last display, position, size, and maximized state across openings, macOS window reuse, and application restarts, and prevented unrelated settings writes from overwriting saved placement.
+- **Canvas PNG Export Bounds**: Fixed rotated arrows and extended callout pointers being clipped when exporting Canvas boards as PNG images.
+- **Localized Library Control Layout**: Fixed Library footer controls and the Advanced Filters sidebar header overlapping or clipping at narrow window widths, especially with longer localized labels.
+- **AutoWatch Large Library Appends**: Fixed AutoWatch becoming sluggish when appending newly detected files to large libraries by using exact UTF-8 cache chunk byte budgets, avoiding reads of oversized tail chunks, and removing redundant full-library lookups during lineage updates.
+
 ## [0.24.1] - [2026-12-07]
 
 ### Added
