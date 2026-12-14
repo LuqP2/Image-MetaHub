@@ -13,6 +13,7 @@ import { sameModel3DCamera, relativeModel3DCamera, type Model3DCameraState } fro
 import { getComparisonDirectories } from '../services/comparisonDirectories';
 import { VisualComparisonMetrics } from '../utils/visualComparison';
 import { useComparisonVideoPlayback } from '../hooks/useComparisonVideoPlayback';
+import { stepVideoFrameFromKey } from '../hooks/useVideoScrub';
 import { isTypingElement } from '../utils/hotkeyUtils';
 import { VideoScrubWheel } from './VideoScrubWheel';
 
@@ -214,6 +215,12 @@ export const ComparisonSurface: FC<ComparisonModalProps & { onGenerate?: (reques
     if (!isOpen) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === '<' || e.key === '>') {
+        const video = (videoTransport && videoPlayback.lock?.clockVideo) || selectedVideo;
+        const image = video ? comparisonImages.find(item => videoPlayback.elements.get(item.id) === video) : undefined;
+        stepVideoFrameFromKey(e, video, image?.metadata?.normalizedMetadata?.video, videoTransport);
+        return;
+      }
       if (isTypingElement(e.target)) {
         return;
       }
@@ -239,7 +246,7 @@ export const ComparisonSurface: FC<ComparisonModalProps & { onGenerate?: (reques
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [imageCount, isOpen, supportsSync, viewMode]);
+  }, [comparisonImages, imageCount, isOpen, selectedVideo, supportsSync, videoPlayback.elements, videoPlayback.lock, videoTransport, viewMode]);
 
   const isSideBySide = viewMode === 'side-by-side';
   const metadataReference = comparisonImages[0]?.metadata?.normalizedMetadata ?? null;

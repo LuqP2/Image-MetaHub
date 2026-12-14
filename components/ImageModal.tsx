@@ -1,4 +1,5 @@
 import { VideoSpeed, VideoTimeline, useVideoState } from './VideoControls';
+import { stepVideoFrameFromKey } from '../hooks/useVideoScrub';
 import { formatMessage } from '../i18n/messages.mjs';
 import { useTranslation, type MessageKey } from '../i18n/useTranslation';
 import RelatedImagesMenu from './contextMenu/RelatedImagesMenu';
@@ -606,14 +607,19 @@ const VideoPlayer: React.FC<{
   onLoadedMetadata?: React.ReactEventHandler<HTMLVideoElement>;
   onCanPlay?: React.ReactEventHandler<HTMLVideoElement>;
   onPlaying?: React.ReactEventHandler<HTMLVideoElement>;
+  onVideoElement?: (video: HTMLVideoElement | null) => void;
   onEnded?: React.ReactEventHandler<HTMLVideoElement>;
   onRateChange?: (rate: number) => void;
   externalPath?: string | null;
   diagnostics?: Omit<MediaDiagnosticsContext, 'mediaKind' | 'src'>;
   hasAudioTrack?: boolean;
-}> = ({ src, poster, autoPlay = true, onContextMenu, onLoadedMetadata, onCanPlay, onPlaying, onEnded, onRateChange, externalPath, diagnostics, hasAudioTrack = false }) => {
+}> = ({ src, poster, autoPlay = true, onContextMenu, onLoadedMetadata, onCanPlay, onPlaying, onVideoElement, onEnded, onRateChange, externalPath, diagnostics, hasAudioTrack = false }) => {
   const { t } = useTranslation();
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
+  const registerVideo = useCallback((element: HTMLVideoElement | null) => {
+    setVideo(element);
+    onVideoElement?.(element);
+  }, [onVideoElement]);
   const { rate } = useVideoState(video);
   const containerRef = React.useRef<HTMLDivElement>(null);
   const [audioRendererFailed, setAudioRendererFailed] = useState(false);
@@ -756,7 +762,7 @@ const VideoPlayer: React.FC<{
       onContextMenu={onContextMenu}
     >
       <video
-        ref={setVideo}
+        ref={registerVideo}
         src={src}
         className="max-w-full max-h-full object-contain"
         poster={poster}
@@ -1888,7 +1894,11 @@ const ImageModal: React.FC<ImageModalProps> = ({
   }, [liveImage.id, nMeta, shadowMetadata]);
 
 
-  const videoInfo = (nMeta as any)?.video;
+  const videoInfo = nMeta?.video;
+  const activeVideoRef = useRef<HTMLVideoElement | null>(null);
+  const registerActiveVideo = useCallback((video: HTMLVideoElement | null) => {
+    activeVideoRef.current = video;
+  }, []);
   const audioInfo = (nMeta as any)?.audio;
   const motionModel = (nMeta as any)?.motion_model;
 
@@ -3253,6 +3263,12 @@ const ImageModal: React.FC<ImageModalProps> = ({
         return;
       }
 
+      if (activeVideoRef.current && (event.key === '<' || event.key === '>')) {
+        const { isComparisonModalOpen, isComparisonDetached } = useImageStore.getState();
+        if (isComparisonModalOpen && !isComparisonDetached) return;
+        if (stepVideoFrameFromKey(event, activeVideoRef.current, videoInfo)) return;
+      }
+
       if (isTypingContext) {
         return;
       }
@@ -3362,6 +3378,7 @@ const ImageModal: React.FC<ImageModalProps> = ({
     scheduleKeyboardNavigation,
     toggleFullscreen,
     toggleFullscreenKeybinding,
+    videoInfo,
   ]);
 
   useEffect(() => {
@@ -3854,6 +3871,7 @@ const ImageModal: React.FC<ImageModalProps> = ({
                   diagnostics={{ fileName: image.name, surface: isSlideshowMode ? 'slideshow' : 'image-modal' }}
                   hasAudioTrack={Boolean((image.metadata?.normalizedMetadata as any)?.audio)}
                   onContextMenu={handleContextMenu}
+                  onVideoElement={registerActiveVideo}
                   onLoadedMetadata={(event) => {
                     const duration = event.currentTarget.duration;
                     setSlideshowVideoDuration(Number.isFinite(duration) && duration > 0 ? duration : null);
