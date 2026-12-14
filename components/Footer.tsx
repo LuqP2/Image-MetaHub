@@ -27,6 +27,11 @@ interface FooterProps {
   totalCount?: number;
   directoryCount?: number;
   enrichmentProgress?: { processed: number; total: number } | null;
+  metadataMigrations?: {
+    progress: { processed: number; total: number; failed: number; cancelled: boolean } | null;
+    cancel: () => void;
+    resume: () => void;
+  };
   a1111Progress?: A1111ProgressState | null;
   transferProgress?: IndexedImageTransferProgress | null;
   queueCount?: number;
@@ -78,6 +83,7 @@ const Footer: React.FC<FooterProps> = ({
   totalCount,
   directoryCount,
   enrichmentProgress,
+  metadataMigrations,
   a1111Progress,
   transferProgress,
   queueCount = 0,
@@ -308,6 +314,29 @@ const Footer: React.FC<FooterProps> = ({
               <div className="h-full bg-blue-500 transition-all duration-500 ease-out" style={{ width: `${(enrichmentProgress!.processed / enrichmentProgress!.total) * 100}%` }} />
             </div>
           </div>
+        )}
+        {metadataMigrations?.progress && (
+          <Token>
+            <span role="status">
+              {metadataMigrations.progress.cancelled
+                ? t('libraryGallery.metadataMigrationPaused')
+                : metadataMigrations.progress.processed === metadataMigrations.progress.total
+                  ? t('libraryGallery.metadataMigrationFailed', { count: metadataMigrations.progress.failed })
+                  : t('libraryGallery.metadataMigrationProgress', {
+                    processed: metadataMigrations.progress.processed,
+                    total: metadataMigrations.progress.total,
+                  })}
+            </span>
+            {(metadataMigrations.progress.cancelled || metadataMigrations.progress.processed < metadataMigrations.progress.total) && (
+              <button
+                type="button"
+                className="ml-2 text-blue-300 hover:text-blue-100"
+                onClick={metadataMigrations.progress.cancelled ? metadataMigrations.resume : metadataMigrations.cancel}
+              >
+                {t(metadataMigrations.progress.cancelled ? 'settings.visualSearch.resume' : 'libraryFolders.cancel')}
+              </button>
+            )}
+          </Token>
         )}
         {hasSemanticJob && (
           <div className="flex items-center gap-3 px-3 py-1.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 text-xs shadow-sm animate-in fade-in slide-in-from-bottom-2">

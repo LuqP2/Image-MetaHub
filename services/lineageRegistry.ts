@@ -1,5 +1,4 @@
 import { type BaseMetadata, type Directory, type GenerationType, type ImageLineage, type IndexedImage, type SourceImageReference } from '../types';
-import { PARSER_VERSION } from './cacheManager';
 
 export const LINEAGE_REGISTRY_SCHEMA_VERSION = 1;
 
@@ -37,7 +36,6 @@ export interface LineageDirectorySignature {
   path: string;
   lastScan: number;
   imageCount: number;
-  parserVersion: number;
 }
 
 export interface LightweightLineageImage {
@@ -383,13 +381,11 @@ export const buildLineageLibrarySignature = (
       path: normalizeLineagePath(signature.path),
       lastScan: signature.lastScan,
       imageCount: signature.imageCount,
-      parserVersion: signature.parserVersion || PARSER_VERSION,
     }))
     .sort((left, right) => left.path.localeCompare(right.path));
 
   return JSON.stringify({
     schemaVersion: LINEAGE_REGISTRY_SCHEMA_VERSION,
-    parserVersion: PARSER_VERSION,
     scanSubfolders,
     directories: normalized,
   });

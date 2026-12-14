@@ -1548,6 +1548,7 @@ export interface AutomationRule {
 }
 
 export interface IndexedImage {
+  metadataParserRevision?: number;
   id: string; // Unique ID, e.g., file path
   name: string;
   handle: FileSystemFileHandle;

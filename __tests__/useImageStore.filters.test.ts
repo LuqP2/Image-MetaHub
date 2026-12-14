@@ -118,6 +118,12 @@ class MockSearchWorker {
       return;
     }
 
+    if (message?.type === 'updateDataset') {
+      const updates = new Map<string, typeof this.dataset[number]>(message.payload.images.map((image: typeof this.dataset[number]) => [image.id, image]));
+      this.dataset = this.dataset.map(image => updates.get(image.id) ?? image);
+      return;
+    }
+
     if (message?.type === 'compute') {
       const filteredIds = this.computeFilteredIds(message.payload.criteria.searchQuery);
       queueMicrotask(() => {
@@ -421,6 +427,8 @@ describe('useImageStore tri-state filters', () => {
 
     // Same id, new object, different prompt — the enrichment/merge shape.
     useImageStore.getState().mergeImages([{ ...original, prompt: 'beta-marker prompt' }]);
+    expect(mockWorkerInstances[0].postMessage.mock.calls.map(([message]) => message.type))
+      .toContain('updateDataset');
 
     useImageStore.getState().setSearchQuery('beta-marker');
     await flushSearchWorker();
@@ -612,7 +620,7 @@ describe('useImageStore tri-state filters', () => {
     expect(storedTarget?.rating).toBe(4);
   });
 
-  it('defers enrichment merges until startup directory refresh finishes', () => {
+  it('flushes queued catalog metadata when a short refresh finishes', () => {
     const catalogImage = createImage({
       id: 'dir-1::refreshing.png',
       name: 'refreshing.png',
@@ -637,6 +645,27 @@ describe('useImageStore tri-state filters', () => {
 
     expect(useImageStore.getState().images).toHaveLength(1);
     expect(useImageStore.getState().images[0].prompt).toBe('enriched metadata');
+  });
+
+  it('publishes a batch of metadata while its directory is still refreshing', () => {
+    vi.useFakeTimers();
+    const catalogImage = createImage({ enrichmentState: 'catalog', prompt: '' });
+    useImageStore.getState().resetState();
+    useImageStore.setState({ directories: [directory] });
+
+    useImageStore.getState().setDirectoryRefreshing(directory.id, true);
+    useImageStore.getState().addImages([catalogImage]);
+    useImageStore.getState().mergeImages([
+      { ...catalogImage, enrichmentState: 'enriched', prompt: 'recovered prompt' },
+    ]);
+
+    vi.advanceTimersByTime(3000);
+
+    const state = useImageStore.getState();
+    expect(state.refreshingDirectories.has(directory.id)).toBe(true);
+    expect(state.images).toEqual([
+      expect.objectContaining({ id: catalogImage.id, enrichmentState: 'enriched', prompt: 'recovered prompt' }),
+    ]);
   });
 
   it('only defers merge updates that belong to the refreshing directory', () => {

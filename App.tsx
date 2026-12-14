@@ -11,6 +11,7 @@ import { useSemanticStore } from './store/useSemanticStore';
 import { useLicenseStore } from './store/useLicenseStore';
 import { initializeSavedPromptSynchronization } from './store/useSavedPromptStore';
 import { useImageLoader } from './hooks/useImageLoader';
+import { useMetadataMigrations } from './hooks/useMetadataMigrations';
 import { LIBRARY_CACHE_REBUILD_KEY } from './utils/cacheReset';
 import { useImageSelection } from './hooks/useImageSelection';
 import { useImageViewerFocus } from './hooks/useImageViewerFocus';
@@ -650,6 +651,7 @@ export default function App() {
   const watchedRemovalCacheDeltaQueueRef = useRef<Map<string, PendingWatchedRemovalCacheDelta>>(new Map());
   const startupHydrationPromiseRef = useRef<Promise<void> | null>(null);
   const [isStartupHydrating, setIsStartupHydrating] = useState(true);
+  const metadataMigrations = useMetadataMigrations(!isStartupHydrating);
   const [isRebuildingLibraryCache] = useState(() => sessionStorage.getItem(LIBRARY_CACHE_REBUILD_KEY) === '1');
   const appProfilerOnRender = useMemo(() => createProfilerOnRender('App'), []);
   const resolveViewerHost = useCallback(
@@ -4929,6 +4931,7 @@ export default function App() {
                       : selectionDirectoryCount
                   }
                   enrichmentProgress={enrichmentProgress}
+                  metadataMigrations={metadataMigrations}
                   a1111Progress={a1111Progress}
                   transferProgress={transferProgress}
                   queueCount={queueCount}

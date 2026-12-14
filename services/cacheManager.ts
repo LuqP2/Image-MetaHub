@@ -8,12 +8,14 @@ import {
 } from '../types';
 import { isUsableTimestamp } from '../utils/fileTimestamps.js';
 import { PARSER_VERSION } from '../utils/parserVersion.js';
+import { CACHE_SCHEMA_VERSION, canReadMetadataCache } from '../utils/cacheSchemaVersion.js';
 import { readModelHashEvidence } from '../utils/modelHashEvidence';
 
 export { PARSER_VERSION };
 
 // Simplified metadata structure for the JSON cache
 export interface CacheImageMetadata {
+  metadataParserRevision?: number;
   id: string;
   name:string;
   metadataString: string;
@@ -56,7 +58,8 @@ export interface CacheEntry {
   imageCount: number;
   metadata: CacheImageMetadata[];
   chunkCount?: number;
-  parserVersion?: number; // Track which parser version created this cache
+  cacheSchemaVersion?: number;
+  parserVersion?: number; // Legacy fallback for records without an entry revision
   // Number of ids in the removed-ids sidecar. `imageCount` counts live entries,
   // so the chunks physically hold `imageCount + tombstoneCount` entries.
   tombstoneCount?: number;
@@ -156,16 +159,6 @@ const estimateJsonBytes = (value: unknown): number | null => {
   }
 };
 
-const isCurrentParserVersion = (parserVersion: number | undefined): boolean => (
-  parserVersion === PARSER_VERSION
-);
-
-const warnParserVersionMismatch = (cacheId: string, parserVersion: number | undefined) => {
-  console.warn(
-    `Cache parser version mismatch for ${cacheId}. Expected ${PARSER_VERSION}, got ${parserVersion ?? 'none'}. Invalidating cache.`
-  );
-};
-
 /**
  * Repairs entries indexed before birth times of 0 were rejected (SMB/CIFS shares
  * report one, which dated every image 1970-01-01 UTC). The cache diff only looks
@@ -234,8 +227,10 @@ export function compactCacheMetadataEntry(rawEntry: CacheImageMetadata): CacheIm
   };
 }
 
-function compactCacheMetadataEntries(metadata: CacheImageMetadata[]): CacheImageMetadata[] {
-  return metadata.map(compactCacheMetadataEntry);
+function compactCacheMetadataEntries(metadata: CacheImageMetadata[], legacyRevision = 0): CacheImageMetadata[] {
+  return metadata.map(entry => compactCacheMetadataEntry(entry.metadataParserRevision === undefined
+    ? { ...entry, metadataParserRevision: legacyRevision }
+    : entry));
 }
 
 const getRelativeCacheName = (id: string, name: string): string => {
@@ -271,6 +266,7 @@ export function pruneCacheMetadata(
 
 function toCacheMetadata(images: IndexedImage[]): CacheImageMetadata[] {
   return images.map(img => ({
+    metadataParserRevision: img.metadataParserRevision ?? 0,
     id: img.id,
     name: img.name,
     metadataString: img.metadataString,
@@ -526,7 +522,7 @@ class IncrementalCacheWriter {
       lastScan: Date.now(),
       imageCount: this.totalImages,
       chunkCount: this.chunkIndex,
-      parserVersion: PARSER_VERSION,
+      cacheSchemaVersion: CACHE_SCHEMA_VERSION,
     } satisfies Omit<CacheEntry, 'metadata'>;
 
     const result = await window.electronAPI?.finalizeCacheWrite?.({ cacheId: this.cacheId, record });
@@ -605,8 +601,8 @@ class CacheManager {
       });
       return null;
     }
-    if (!isCurrentParserVersion(summary.parserVersion)) {
-      warnParserVersionMismatch(cacheId, summary.parserVersion);
+    if (!canReadMetadataCache(summary)) {
+      console.warn('Unsupported metadata cache format', cacheId, summary.cacheSchemaVersion);
       return null;
     }
 
@@ -616,7 +612,7 @@ class CacheManager {
       : null;
 
     let metadata: CacheImageMetadata[] = Array.isArray(summary.metadata)
-      ? compactCacheMetadataEntries(keepEntry ? summary.metadata.filter(keepEntry) : summary.metadata)
+      ? compactCacheMetadataEntries(keepEntry ? summary.metadata.filter(keepEntry) : summary.metadata, summary.parserVersion)
       : [];
     const chunkCount = summary.chunkCount ?? 0;
 
@@ -629,7 +625,7 @@ class CacheManager {
         chunkReadMs += performance.now() - chunkStart;
         if (chunkResult.success && Array.isArray(chunkResult.data)) {
           const entries = keepEntry ? chunkResult.data.filter(keepEntry) : chunkResult.data;
-          chunks.push(...compactCacheMetadataEntries(entries));
+          chunks.push(...compactCacheMetadataEntries(entries, summary.parserVersion));
         } else if (!chunkResult.success) {
           console.error(`Failed to load cache chunk ${i} for ${cacheId}:`, chunkResult.error);
         }
@@ -652,6 +648,7 @@ class CacheManager {
       imageCount: summary.imageCount,
       metadata,
       chunkCount: summary.chunkCount,
+      cacheSchemaVersion: summary.cacheSchemaVersion,
       parserVersion: summary.parserVersion,
     };
 
@@ -667,7 +664,7 @@ class CacheManager {
   async getCacheSummary(
     directoryPath: string,
     scanSubfolders: boolean,
-  ): Promise<Pick<CacheEntry, 'id' | 'directoryPath' | 'directoryName' | 'lastScan' | 'imageCount' | 'chunkCount' | 'parserVersion' | 'tombstoneCount'> & { metadata?: CacheImageMetadata[] } | null> {
+  ): Promise<Pick<CacheEntry, 'id' | 'directoryPath' | 'directoryName' | 'lastScan' | 'imageCount' | 'chunkCount' | 'cacheSchemaVersion' | 'parserVersion' | 'tombstoneCount'> & { metadata?: CacheImageMetadata[] } | null> {
     if (!this.isElectron) return null;
 
     const cacheId = `${directoryPath}-${scanSubfolders ? 'recursive' : 'flat'}`;
@@ -687,8 +684,8 @@ class CacheManager {
     }
 
     const summary = result.data;
-    if (!isCurrentParserVersion(summary.parserVersion)) {
-      warnParserVersionMismatch(cacheId, summary.parserVersion);
+    if (!canReadMetadataCache(summary)) {
+      console.warn('Unsupported metadata cache format', cacheId, summary.cacheSchemaVersion);
       return null;
     }
 
@@ -707,10 +704,11 @@ class CacheManager {
       lastScan: summary.lastScan,
       imageCount: summary.imageCount,
       chunkCount: summary.chunkCount,
+      cacheSchemaVersion: summary.cacheSchemaVersion,
       parserVersion: summary.parserVersion,
       tombstoneCount: summary.tombstoneCount,
       metadata: Array.isArray(summary.metadata)
-        ? compactCacheMetadataEntries(summary.metadata)
+        ? compactCacheMetadataEntries(summary.metadata, summary.parserVersion)
         : undefined,
     };
   }
@@ -740,8 +738,8 @@ class CacheManager {
     }
 
     const summary = result.data;
-    if (!isCurrentParserVersion(summary.parserVersion)) {
-      warnParserVersionMismatch(cacheId, summary.parserVersion);
+    if (!canReadMetadataCache(summary)) {
+      console.warn('Unsupported metadata cache format', cacheId, summary.cacheSchemaVersion);
       return;
     }
 
@@ -752,7 +750,7 @@ class CacheManager {
 
     if (Array.isArray(summary.metadata) && summary.metadata.length > 0) {
       const entries = keepEntry ? summary.metadata.filter(keepEntry) : summary.metadata;
-      await onChunk(compactCacheMetadataEntries(entries));
+      await onChunk(compactCacheMetadataEntries(entries, summary.parserVersion));
       logCachePerf('iterate-cached-metadata:inline-complete', {
         cacheId,
         records: entries.length,
@@ -771,7 +769,7 @@ class CacheManager {
       chunkReadMs += performance.now() - chunkStart;
       if (chunkResult.success && Array.isArray(chunkResult.data) && chunkResult.data.length > 0) {
         const entries = keepEntry ? chunkResult.data.filter(keepEntry) : chunkResult.data;
-        const compacted = compactCacheMetadataEntries(entries);
+        const compacted = compactCacheMetadataEntries(entries, summary.parserVersion);
         records += compacted.length;
         if (compacted.length > 0) {
           const callbackStart = performance.now();
@@ -814,7 +812,7 @@ class CacheManager {
       lastScan: Date.now(),
       imageCount: images.length,
       metadata: metadata,
-      parserVersion: PARSER_VERSION,
+      cacheSchemaVersion: CACHE_SCHEMA_VERSION,
     };
     
     const result = await window.electronAPI.cacheData({ cacheId, data: cacheEntry });
@@ -880,7 +878,7 @@ class CacheManager {
     }
 
     const saved = summaryResult.data as (CacheEntry & { lastChunkBytes?: number }) | null;
-    const summary = saved && isCurrentParserVersion(saved.parserVersion) ? saved : null;
+    const summary = saved && canReadMetadataCache(saved) ? saved : null;
     const chunkSize = options?.chunkSize ?? DEFAULT_INCREMENTAL_CHUNK_SIZE;
 
     // Checked before anything is written, so handing over to the full rewrite
@@ -913,7 +911,7 @@ class CacheManager {
       .map(compactCacheMetadataEntry);
     const chunks = chunkByBudget(metadata, chunkSize);
     const inlineMetadata = Array.isArray(summary?.metadata)
-      ? compactCacheMetadataEntries(summary.metadata)
+      ? compactCacheMetadataEntries(summary.metadata, summary.parserVersion)
       : [];
     const previousChunkCount = inlineMetadata.length > 0 ? 0 : (summary?.chunkCount ?? 0);
     let chunkIndex = previousChunkCount;
@@ -972,7 +970,8 @@ class CacheManager {
       lastScan: newLastScan,
       imageCount: (inlineMetadata.length > 0 ? inlineMetadata.length : (summary?.imageCount ?? 0)) + imagesToWrite.length,
       chunkCount: chunkIndex,
-      parserVersion: PARSER_VERSION,
+      parserVersion: summary?.parserVersion,
+      cacheSchemaVersion: CACHE_SCHEMA_VERSION,
     } satisfies Omit<CacheEntry, 'metadata'>;
 
     const finalizeResult = await window.electronAPI.finalizeCacheWrite({
@@ -1059,7 +1058,8 @@ class CacheManager {
           lastScan: Date.now(),
           imageCount: metadata.length,
           metadata,
-          parserVersion: PARSER_VERSION,
+          parserVersion: existing.parserVersion,
+          cacheSchemaVersion: CACHE_SCHEMA_VERSION,
         },
       });
 
@@ -1109,32 +1109,67 @@ class CacheManager {
     return patchedAny;
   }
 
+  async patchMigratedMetadata(
+    directoryPath: string,
+    directoryName: string,
+    scanSubfolders: boolean,
+    image: IndexedImage,
+    canReplace: (entry: CacheImageMetadata, legacyRevision: number) => Promise<boolean>,
+  ): Promise<boolean> {
+    const cacheId = `${directoryPath}-${scanSubfolders ? 'recursive' : 'flat'}`;
+    const [metadata] = sanitizeCacheMetadata(toCacheMetadata([image]), { forceClone: true });
+    return this.runChunkedCacheDeltaLocked(cacheId, () => this.patchCacheVariant(
+      cacheId, directoryPath, directoryName, new Map([[image.id, metadata]]), scanSubfolders, canReplace,
+    ));
+  }
+
   private async patchCacheVariant(
     cacheId: string,
     directoryPath: string,
     directoryName: string,
     updatesById: Map<string, CacheImageMetadata>,
-    scanSubfolders: boolean
+    scanSubfolders: boolean,
+    canReplace?: (entry: CacheImageMetadata, legacyRevision: number) => Promise<boolean>,
   ): Promise<boolean> {
     const start = performance.now();
-    const summary = await this.getCacheSummary(directoryPath, scanSubfolders);
+    // Startup already verified the cache. For a guarded background patch, read
+    // the manifest directly so each candidate does not stat every cache chunk.
+    const manifest = canReplace && window.electronAPI.getJsonCacheData
+      ? await window.electronAPI.getJsonCacheData(cacheId)
+      : null;
+    if (manifest && !manifest.success) throw new Error(manifest.error || 'Could not read metadata cache manifest');
+    const summary: Omit<CacheEntry, 'metadata'> & { metadata?: CacheImageMetadata[] } | null = manifest
+      ? (manifest.data && canReadMetadataCache(manifest.data) ? manifest.data : null)
+      : await this.getCacheSummary(directoryPath, scanSubfolders);
     if (!summary) {
       return false;
     }
 
     const remaining = new Set(updatesById.keys());
+    const legacyRevision = summary.parserVersion ?? 0;
+    const tombstoneCount = summary.tombstoneCount ?? 0;
+    if (canReplace && tombstoneCount > 0) {
+      const tombstones = await this.readValidCacheTombstones(cacheId, summary);
+      if (!tombstones) throw new Error('Metadata cache tombstones are unavailable');
+      for (const id of remaining) {
+        if (tombstones.has(id)) remaining.delete(id);
+      }
+      if (remaining.size === 0) return false;
+    }
 
     // Small caches keep their metadata inline in the main record; there are no
     // chunk files to patch, so rewrite the (small) inline blob directly.
     if (Array.isArray(summary.metadata) && summary.metadata.length > 0) {
       let changed = false;
-      const metadata = summary.metadata.map((entry) => {
-        const update = updatesById.get(entry.id);
-        if (!update) return entry;
+      const metadata = [...summary.metadata];
+      for (let i = 0; i < metadata.length; i++) {
+        const entry = metadata[i];
+        const update = remaining.has(entry.id) && updatesById.get(entry.id);
+        if (!update || (canReplace && !await canReplace(entry, legacyRevision))) continue;
         changed = true;
         remaining.delete(entry.id);
-        return update;
-      });
+        metadata[i] = update;
+      }
 
       if (!changed) return false;
 
@@ -1147,7 +1182,8 @@ class CacheManager {
           lastScan: Date.now(),
           imageCount: metadata.length,
           metadata,
-          parserVersion: PARSER_VERSION,
+          parserVersion: summary.parserVersion,
+          cacheSchemaVersion: CACHE_SCHEMA_VERSION,
         },
       });
       if (!result.success) {
@@ -1184,7 +1220,8 @@ class CacheManager {
           lastScan: newLastScan,
           imageCount: summary.imageCount,
           chunkCount,
-          parserVersion: PARSER_VERSION,
+          parserVersion: summary.parserVersion,
+          cacheSchemaVersion: CACHE_SCHEMA_VERSION,
         },
         // Entries are updated in place, so no removed id becomes live again.
         tombstones: 'preserve',
@@ -1220,10 +1257,14 @@ class CacheManager {
           }
           const entries = chunkResult.data as CacheImageMetadata[];
           const wanted = new Set(ids);
+          let changed = false;
           for (let i = 0; i < entries.length && wanted.size > 0; i += 1) {
             if (wanted.has(entries[i].id)) {
-              entries[i] = updatesById.get(entries[i].id)!;
-              wanted.delete(entries[i].id);
+              const entry = entries[i];
+              wanted.delete(entry.id);
+              if (canReplace && !await canReplace(entry, legacyRevision)) continue;
+              entries[i] = updatesById.get(entry.id)!;
+              changed = true;
             }
           }
           if (wanted.size > 0) {
@@ -1232,6 +1273,7 @@ class CacheManager {
             stale = true;
             break;
           }
+          if (!changed) continue;
           const writeResult = await window.electronAPI.writeCacheChunk({ cacheId, chunkIndex: targetChunk, data: entries });
           if (!writeResult.success) {
             throw new Error(writeResult.error || `Failed to write cache chunk ${targetChunk}`);
@@ -1240,6 +1282,7 @@ class CacheManager {
         }
 
         if (!stale) {
+          if (rewrittenChunks === 0) return false;
           await finalizePatch();
           // Chunk membership did not change, so keep the same map and just refresh
           // its lastScan to match the new record.
@@ -1279,8 +1322,8 @@ class CacheManager {
       for (let i = 0; i < entries.length; i += 1) {
         const id = entries[i].id;
         rebuiltIds[id] = chunkIndex;
-        const update = updatesById.get(id);
-        if (update) {
+        const update = remaining.has(id) && updatesById.get(id);
+        if (update && (!canReplace || await canReplace(entries[i], legacyRevision))) {
           entries[i] = update;
           remaining.delete(id);
           chunkChanged = true;
@@ -1555,7 +1598,8 @@ class CacheManager {
         lastScan: summary.lastScan,
         imageCount: Math.max(0, (summary.imageCount ?? 0) - newlyRemoved.length),
         chunkCount,
-        parserVersion: PARSER_VERSION,
+        parserVersion: summary.parserVersion,
+        cacheSchemaVersion: CACHE_SCHEMA_VERSION,
       },
       tombstones: { chunkCount, ids: nextIds },
     });
@@ -1719,7 +1763,7 @@ class CacheManager {
       }
 
       const pruneStart = performance.now();
-      const pruned = pruneCacheMetadata(compactCacheMetadataEntries(chunkResult.data), {
+      const pruned = pruneCacheMetadata(compactCacheMetadataEntries(chunkResult.data, summary.parserVersion), {
         ids: pruneIds,
         names: pruneNames,
       });
@@ -1741,7 +1785,8 @@ class CacheManager {
         lastScan: newLastScan,
         imageCount,
         chunkCount: outputChunkIndex,
-        parserVersion: PARSER_VERSION,
+        parserVersion: summary.parserVersion,
+        cacheSchemaVersion: CACHE_SCHEMA_VERSION,
       },
     });
 
@@ -1822,7 +1867,8 @@ async replaceCachedImages(
             lastScan: Date.now(),
             imageCount: metadata.length,
             metadata,
-            parserVersion: PARSER_VERSION,
+            parserVersion: existing.parserVersion,
+            cacheSchemaVersion: CACHE_SCHEMA_VERSION,
           },
         });
 

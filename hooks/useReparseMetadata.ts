@@ -3,6 +3,7 @@ import { type IndexedImage } from '../types';
 import { useImageStore } from '../store/useImageStore';
 import cacheManager from '../services/cacheManager';
 import { reparseIndexedImage } from '../services/fileIndexer';
+import { beginForegroundMetadataReparse } from '../services/metadataMigrations';
 
 export function useReparseMetadata() {
   const [isReparsing, setIsReparsing] = useState(false);
@@ -18,6 +19,7 @@ export function useReparseMetadata() {
     }
 
     setIsReparsing(true);
+    const endForegroundReparse = beginForegroundMetadataReparse();
     try {
       const updatedImages: IndexedImage[] = [];
       const failures: Array<{ image: IndexedImage; error: string }> = [];
@@ -107,6 +109,7 @@ export function useReparseMetadata() {
         );
       }
     } finally {
+      endForegroundReparse();
       setIsReparsing(false);
     }
   }, [directories, isReparsing, mergeImages, scanSubfolders, setError, setSuccess]);

@@ -52,7 +52,7 @@ import {
   isSupportedMediaFileName,
 } from './utils/mediaTypes.js';
 import { normalizeBirthtimeMs, resolveFileSortDate } from './utils/fileTimestamps.js';
-import { PARSER_VERSION } from './utils/parserVersion.js';
+import { CACHE_SCHEMA_VERSION, canReadMetadataCache } from './utils/cacheSchemaVersion.js';
 import { copyFilePreservingTimestamps } from './utils/fileCopy.mjs';
 import { readBasicMp4Metadata } from './utils/mp4Metadata.mjs';
 import {
@@ -2449,7 +2449,7 @@ if (autoUpdater && desktopRuntime.autoUpdateSupported) {
 
   // Check for updates manually, respecting user settings
   setTimeout(async () => {
-    if (isDev) return;
+    if (isDev || process.env.IMH_PACKAGED_METADATA_MIGRATION_SMOKE_ROOT) return;
 
     const settings = await readSettings();
     // Default to true if the setting is not present
@@ -3743,6 +3743,24 @@ app.whenReady().then(async () => {
     platform: process.platform,
   });
   const initialLicenseStatus = await licenseManager.initialize();
+  if (app.isPackaged && process.env.IMH_PACKAGED_METADATA_MIGRATION_SMOKE_ROOT) {
+    try {
+      const { runMetadataMigrationPackagedSmoke } = await import('./electron/metadataMigrationPackagedSmoke.mjs');
+      await runMetadataMigrationPackagedSmoke({
+        app, BrowserWindow, root: process.env.IMH_PACKAGED_METADATA_MIGRATION_SMOKE_ROOT,
+        registerHandlers: (window) => {
+          mainWindow = window;
+          setupLicenseHandlers();
+          setupFileOperationHandlers();
+        },
+      });
+      app.exit(0);
+    } catch (error) {
+      console.error('[packaged-metadata-migration-smoke]', error);
+      app.exit(1);
+    }
+    return;
+  }
   if (app.getVersion() === TRIAL_EXTENSION_RELEASE && !desktopRuntime.isPortable) {
     try {
       await queueSettingsUpdate((settings) => applyReleaseTrialExtension(settings, {
@@ -5600,18 +5618,27 @@ function setupFileOperationHandlers() {
     return path.join(rootPath, `${safeCacheId}.json`);
   };
 
+  const assertWritableMetadataCache = async (cacheId) => {
+    const filePath = await getCacheFilePath(cacheId);
+    const text = await fs.readFile(filePath, 'utf8').catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+      return null;
+    });
+    if (text === null) return;
+    let existing;
+    try { existing = JSON.parse(text); } catch { return; }
+    if (existing?.cacheSchemaVersion !== undefined && existing.cacheSchemaVersion !== CACHE_SCHEMA_VERSION) {
+      throw new Error('Cannot replace a metadata cache written in an unsupported format');
+    }
+  };
+
   ipcMain.handle('get-cached-data', async (event, cacheId) => {
     const filePath = await getCacheFilePath(cacheId);
     try {
       const data = await fs.readFile(filePath, 'utf-8');
       const parsed = JSON.parse(data);
 
-      // Check parser version - if mismatch, invalidate cache
-      if (parsed.parserVersion !== PARSER_VERSION) {
-        console.log(`⚠️ Cache version mismatch for ${cacheId}: stored=${parsed.parserVersion}, current=${PARSER_VERSION}. Invalidating cache to force re-parse.`);
-        return { success: true, data: null }; // Return null to force re-parse with new parser
-      }
-
+      if (!canReadMetadataCache(parsed)) return { success: true, data: null };
       return { success: true, data: parsed };
     } catch (error) {
       if (error.code === 'ENOENT') {
@@ -5627,7 +5654,8 @@ function setupFileOperationHandlers() {
     try {
       const data = await fs.readFile(filePath, 'utf-8');
       const parsed = JSON.parse(data);
-      const chunkCount = parsed?.chunkCount ?? 0;
+      if (!canReadMetadataCache(parsed)) return { success: true, data: null };
+      const chunkCount = parsed.chunkCount ?? 0;
       let lastChunkBytes;
       if (chunkCount > 0) {
         const safeCacheId = cacheId.replace(/[^a-zA-Z0-9-_]/g, '_');
@@ -5708,6 +5736,7 @@ function setupFileOperationHandlers() {
 
   ipcMain.handle('cache-data', async (event, { cacheId, data }) => {
     const start = Date.now();
+    await assertWritableMetadataCache(cacheId);
     const safeCacheId = cacheId.replace(/[^a-zA-Z0-9-_]/g, '_');
     const { metadata, ...cacheRecord } = data;
     const rootPath = await getCacheRootPath();
@@ -5722,16 +5751,16 @@ function setupFileOperationHandlers() {
       await fs.writeFile(chunkPath, JSON.stringify(chunk));
     }
 
-    // Write main cache record (without metadata) with parser version
+    // Write the structural manifest after the chunks
     const mainCachePath = await getCacheFilePath(cacheId);
 
     // Every entry was just rewritten from the caller's full list, so any
     // pending tombstones are already reflected in it.
     await applyCacheTombstones({ cacheDir, safeCacheId, recordPath: mainCachePath, tombstones: undefined });
     cacheRecord.chunkCount = chunkCount;
-    cacheRecord.parserVersion = PARSER_VERSION; // Add parser version
+    cacheRecord.cacheSchemaVersion = CACHE_SCHEMA_VERSION;
     cacheRecord.tombstoneCount = 0;
-    await fs.writeFile(mainCachePath, JSON.stringify(cacheRecord, null, 2));
+    await writeAtomicCacheChunk(mainCachePath, cacheRecord);
 
     logMainPerf('cache-data:complete', {
       cacheId,
@@ -5745,6 +5774,7 @@ function setupFileOperationHandlers() {
   ipcMain.handle('prepare-cache-write', async (event, { cacheId }) => {
     const start = Date.now();
     try {
+      await assertWritableMetadataCache(cacheId);
       const safeCacheId = cacheId.replace(/[^a-zA-Z0-9-_]/g, '_');
       const rootPath = await getCacheRootPath();
       const cacheDir = path.join(rootPath, 'json_cache');
@@ -5829,6 +5859,7 @@ function setupFileOperationHandlers() {
   ipcMain.handle('finalize-cache-write', async (event, { cacheId, sourceCacheId, record, tombstones }) => {
     const start = Date.now();
     try {
+      await assertWritableMetadataCache(cacheId);
       const safeCacheId = cacheId.replace(/[^a-zA-Z0-9-_]/g, '_');
       const safeSourceCacheId = sourceCacheId?.replace(/[^a-zA-Z0-9-_]/g, '_');
       const rootPath = await getCacheRootPath();
@@ -5885,9 +5916,8 @@ function setupFileOperationHandlers() {
         tombstones,
       });
 
-      // Add parser version to cache record
-      const recordWithVersion = { ...record, parserVersion: PARSER_VERSION, tombstoneCount };
-      await fs.writeFile(mainCachePath, JSON.stringify(recordWithVersion, null, 2));
+      const recordWithVersion = { ...record, cacheSchemaVersion: CACHE_SCHEMA_VERSION, tombstoneCount };
+      await writeAtomicCacheChunk(mainCachePath, recordWithVersion);
       logMainPerf('finalize-cache-write:complete', {
         cacheId,
         sourceCacheId: sourceCacheId ?? null,
