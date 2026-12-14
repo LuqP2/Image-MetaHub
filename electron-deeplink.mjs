@@ -139,6 +139,8 @@ function dispatchTarget(target) {
 }
 
 function registerProtocol() {
+  if (packagedMetadataMigrationSmokeEnabled) return false;
+
   try {
     if (process.defaultApp) {
       const entry = process.argv[1] ? path.resolve(process.argv[1]) : path.join(__dirname, 'electron-deeplink.mjs');
@@ -158,7 +160,7 @@ if (!portableStartupError) {
   if (!lock) {
     app.quit();
   } else {
-    if (!portableRuntime.isPortable && !packagedMetadataMigrationSmokeEnabled) {
+    if (!portableRuntime.isPortable) {
       registerProtocol();
     }
 
