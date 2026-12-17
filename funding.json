@@ -1,0 +1,61 @@
+{
+  "$schema": "https://fundingjson.org/schema/v1.1.1.json",
+  "version": "v1.1.1",
+  "entity": {
+    "type": "individual",
+    "role": "maintainer",
+    "name": "Lucas Fridlund Pierri",
+    "email": "imagemetahub@gmail.com",
+    "description": "I maintain Image MetaHub, a local-first desktop application and an open-source metadata engine for creative media. I work on the project full time from Curitiba, Brazil.",
+    "webpageUrl": {
+      "url": "https://imagemetahub.com/"
+    }
+  },
+  "projects": [
+    {
+      "guid": "image-metahub",
+      "name": "Image MetaHub",
+      "description": "An image can outlive the tool that created it. The file may still contain the exact model, prompt, seed and generation graph, yet another application may be unable to recover them. Image MetaHub reads these records locally across tools including ComfyUI, AUTOMATIC1111, InvokeAI and Forge. Its TypeScript metadata engine is available in packages/metadata-engine in the public repository. The desktop application has been downloaded thousands of times, supports nine interface languages and runs on Windows, macOS and Linux. As of December 16, 2026, the public repository has 345 stars and 28 forks. Paid Pro features help sustain the app. This request covers the shared open-source parsing code, documentation and public tests.",
+      "webpageUrl": {
+        "url": "https://imagemetahub.com/"
+      },
+      "repositoryUrl": {
+        "url": "https://github.com/LuqP2/Image-MetaHub"
+      },
+      "licenses": [
+        "spdx:MPL-2.0"
+      ],
+      "tags": [
+        "metadata",
+        "interoperability",
+        "comfyui",
+        "typescript",
+        "digital-preservation",
+        "local-first"
+      ]
+    }
+  ],
+  "funding": {
+    "channels": [
+      {
+        "guid": "bank",
+        "type": "bank",
+        "description": "Bank details available privately upon request."
+      }
+    ],
+    "plans": [
+      {
+        "guid": "metadata-portability",
+        "status": "active",
+        "name": "Keep generative media archives readable",
+        "description": "A one-time grant would fund maintenance of the shared parser, a public set of synthetic test files covering changes in embedded workflow formats, and a compatibility matrix documenting which fields can be recovered from each format. Other developers could run the same tests against their own readers without uploading private artwork. The proposed allocation is USD 15,000 for parser maintenance, USD 6,000 for regression tests and USD 4,000 for interoperability documentation and examples.",
+        "amount": 25000,
+        "currency": "USD",
+        "frequency": "one-time",
+        "channels": [
+          "bank"
+        ]
+      }
+    ]
+  }
+}
