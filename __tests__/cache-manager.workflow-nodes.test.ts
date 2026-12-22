@@ -1544,6 +1544,29 @@ describe('cacheManager workflowNodes hydration', () => {
       expect(finalized.record.imageCount).toBe(0);
     });
 
+    it('preserves inline tombstones across successive deletions without a legacy sidecar', async () => {
+      const api = setupTwoChunkCache();
+      await cacheManager.removeCachedImages('D:/library', 'Library', ['dir-1::b.png'], [], false);
+
+      const first = api.finalizeCacheWrite.mock.calls[0][0];
+      api.getCacheSummary.mockResolvedValueOnce({
+        success: true,
+        data: {
+          ...first.record,
+          tombstoneCount: first.tombstones.ids.length,
+          tombstoneIds: first.tombstones.ids,
+        },
+      });
+
+      await cacheManager.removeCachedImages('D:/library', 'Library', ['dir-1::a.png'], [], false);
+
+      expect(api.readCacheTombstones).not.toHaveBeenCalled();
+      expect(api.getCacheChunk).not.toHaveBeenCalled();
+      const second = api.finalizeCacheWrite.mock.calls[1][0];
+      expect(second.tombstones.ids).toEqual(['dir-1::b.png', 'dir-1::a.png']);
+      expect(second.record.imageCount).toBe(0);
+    });
+
     it('writes nothing when the id is already tombstoned', async () => {
       const api = setupTwoChunkCache({
         imageCount: 1,

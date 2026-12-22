@@ -703,7 +703,7 @@ class CacheManager {
   async getCacheSummary(
     directoryPath: string,
     scanSubfolders: boolean,
-  ): Promise<Pick<CacheEntry, 'id' | 'directoryPath' | 'directoryName' | 'lastScan' | 'imageCount' | 'chunkCount' | 'cacheSchemaVersion' | 'parserVersion' | 'tombstoneCount' | 'missingChunks' | 'chunkFiles' | 'manifestVersion'> & { metadata?: CacheImageMetadata[] } | null> {
+  ): Promise<Pick<CacheEntry, 'id' | 'directoryPath' | 'directoryName' | 'lastScan' | 'imageCount' | 'chunkCount' | 'cacheSchemaVersion' | 'parserVersion' | 'tombstoneCount' | 'tombstoneIds' | 'missingChunks' | 'chunkFiles' | 'manifestVersion'> & { metadata?: CacheImageMetadata[] } | null> {
     if (!this.isElectron) return null;
 
     const cacheId = `${directoryPath}-${scanSubfolders ? 'recursive' : 'flat'}`;
@@ -746,6 +746,7 @@ class CacheManager {
       cacheSchemaVersion: summary.cacheSchemaVersion,
       parserVersion: summary.parserVersion,
       tombstoneCount: summary.tombstoneCount,
+      tombstoneIds: summary.tombstoneIds,
       missingChunks: summary.missingChunks,
       chunkFiles: summary.chunkFiles,
       manifestVersion: summary.manifestVersion,
