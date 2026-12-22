@@ -219,6 +219,7 @@ export async function reindexOverwrittenEditedImage({
     clusterPosition: sourceImage.clusterPosition,
     autoTags: sourceImage.autoTags,
     autoTagsGeneratedAt: sourceImage.autoTagsGeneratedAt,
+    autoTagsGeneration: sourceImage.autoTagsGeneration,
     enrichmentState: 'enriched',
   };
 

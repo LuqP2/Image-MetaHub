@@ -1,11 +1,10 @@
 import { useTranslation, type Translate } from '../../i18n/useTranslation';
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle } from 'lucide-react';
 import type { DesktopRuntimeInfo } from '../../types';
 import { createAnnotationBackup } from '../../services/annotationBackup';
 import { useSemanticStore } from '../../store/useSemanticStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
-import { clearLibraryCaches, LIBRARY_CACHE_REBUILD_KEY, resetAllCaches } from '../../utils/cacheReset';
+import { clearLibraryCaches, LIBRARY_CACHE_REBUILD_KEY } from '../../utils/cacheReset';
 import { AdvancedSection } from './AdvancedSection';
 import { SettingRow } from './SettingRow';
 import { SettingsPanel } from './SettingsPanel';
@@ -41,7 +40,7 @@ const getStartupVerificationModeDetails = (t: Translate): Record<
   },
 });
 
-export const LibrarySettingsPanel: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+export const LibrarySettingsPanel: React.FC<{ onClose: () => void }> = () => {
   const { t } = useTranslation();
   const cachePath = useSettingsStore((state) => state.cachePath);
   const autoUpdate = useSettingsStore((state) => state.autoUpdate);
@@ -91,6 +90,41 @@ export const LibrarySettingsPanel: React.FC<{ onClose: () => void }> = ({ onClos
       });
     } finally {
       setIsExportingBackup(false);
+    }
+  };
+
+  const backupApi = window.electronAPI?.libraryUserDataBackup;
+  const [snapshots, setSnapshots] = useState<Array<{ id: string; createdAt: number }> | null>(null);
+  const [selectedBackup, setSelectedBackup] = useState('');
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [snapshotFeedback, setSnapshotFeedback] = useState<{ message: string; error: boolean } | null>(null);
+
+  const manageLibraryBackup = async (action: 'list' | 'create' | 'restore') => {
+    if (!backupApi || backupBusy) return;
+    if (action === 'restore' && (!selectedBackup || !window.confirm(t('settings.library.restoreLibraryConfirm')))) return;
+    setBackupBusy(true);
+    setSnapshotFeedback(null);
+    try {
+      if (action === 'restore') {
+        await backupApi({ action, id: selectedBackup });
+        window.location.reload();
+        return;
+      }
+      if (action === 'create') {
+        await backupApi({ action: 'create' });
+        setSnapshotFeedback({ message: t('settings.library.backupSaved'), error: false });
+      }
+      const result = await backupApi({ action: 'list' });
+      const list = result.snapshots ?? [];
+      setSnapshots(list);
+      setSelectedBackup(current => list.some(snapshot => snapshot.id === current) ? current : list[0]?.id ?? '');
+    } catch (error) {
+      setSnapshotFeedback({
+        message: t('settings.library.backupFailure', { error: error instanceof Error ? error.message : String(error) }),
+        error: true,
+      });
+    } finally {
+      setBackupBusy(false);
     }
   };
 
@@ -189,41 +223,6 @@ export const LibrarySettingsPanel: React.FC<{ onClose: () => void }> = ({ onClos
       setCacheClearState('idle');
       console.error('Failed to clear library cache:', error);
       alert(t("settings.library.failedToClearLibraryCacheCheckConsole"));
-    }
-  };
-
-  const handleResetAppData = async () => {
-    const confirmed = window.confirm(
-      [
-        t("settings.library.resetAppDataQuestion"),
-        '',
-        t("settings.library.thisWill"),
-        t("settings.library.deleteIndexedImageMetadata"),
-        t("settings.library.removeLoadedDirectories"),
-        t("settings.library.clearSearchFiltersAndSelections"),
-        t("settings.library.resetCacheLocationAndLocalSettings"),
-        t("settings.library.clearTagsRatingsSmartCollectionsAndAutomation"),
-        '',
-        t("settings.library.yourImageFilesWillNotBeDeleted"),
-        t("settings.library.yourLicenseAndTrialStateWillBe"),
-        t("settings.library.savedPromptsWillBeKept"),
-        t("settings.library.theAppWillReloadAfterTheReset"),
-        '',
-        t("settings.library.thisActionCannotBeUndone"),
-      ].join('\n')
-    );
-
-    if (!confirmed) {
-      return;
-    }
-
-    try {
-      await resetAllCaches();
-      alert(t("settings.library.appDataResetTheAppWillNow"));
-      onClose();
-    } catch (error) {
-      console.error('Failed to reset app data:', error);
-      alert(t("settings.library.failedToResetAppDataCheckConsole"));
     }
   };
 
@@ -346,6 +345,43 @@ export const LibrarySettingsPanel: React.FC<{ onClose: () => void }> = ({ onClos
         ) : null}
       </SettingsSectionCard>
 
+      {backupApi && (
+        <SettingsSectionCard title={t('settings.library.libraryBackups')} className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className="ui-btn" disabled={backupBusy} onClick={() => void manageLibraryBackup('create')}>
+              {t('settings.library.backUpLibraryNow')}
+            </button>
+            <button type="button" className="ui-btn" disabled={backupBusy} onClick={() => void manageLibraryBackup('list')}>
+              {t('settings.library.showLibraryBackups')}
+            </button>
+            {snapshots?.length === 0 && <span role="status">{t('settings.library.noLibraryBackups')}</span>}
+          </div>
+          {snapshots && snapshots.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label={t('settings.library.libraryBackups')}
+                className="rounded border border-gray-600 bg-gray-900 p-2"
+                value={selectedBackup}
+                disabled={backupBusy}
+                onChange={event => setSelectedBackup(event.target.value)}
+              >
+                {snapshots.map(snapshot => (
+                  <option key={snapshot.id} value={snapshot.id}>{new Date(snapshot.createdAt).toLocaleString()}</option>
+                ))}
+              </select>
+              <button type="button" className="ui-btn" disabled={backupBusy || !selectedBackup} onClick={() => void manageLibraryBackup('restore')}>
+                {t('settings.library.restoreLibraryBackup')}
+              </button>
+            </div>
+          )}
+          {snapshotFeedback && (
+            <p role={snapshotFeedback.error ? 'alert' : 'status'} className={snapshotFeedback.error ? 'text-sm text-red-400' : 'text-sm text-gray-300'}>
+              {snapshotFeedback.message}
+            </p>
+          )}
+        </SettingsSectionCard>
+      )}
+
       <AdvancedSection title={t("settings.library.advancedTroubleshooting")} description={t("settings.library.lessCommonOptionsAndRecoveryTools")}>
         <SettingRow
           label={t("settings.library.checkForUpdatesOnStartup")}
@@ -392,31 +428,6 @@ export const LibrarySettingsPanel: React.FC<{ onClose: () => void }> = ({ onClos
           </span>
         </SettingsSectionCard>
 
-        <div className="space-y-3 pt-2">
-          <div className="space-y-1">
-            <h3 className="text-base font-semibold text-red-100">{t("settings.library.dangerZone")}</h3>
-            <p className="text-sm text-gray-400">{t("settings.library.destructiveLocalRecoveryActionsImageFilesLicense")}</p>
-          </div>
-
-          <SettingsSectionCard
-            title={t("settings.library.resetAppData")}
-            description={t("settings.library.useThisWhenLocalAppStateNeeds")}
-            tone="danger"
-            className="space-y-3"
-          >
-            <div className="flex items-start gap-3 rounded-md border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-100">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-              <p>{t("settings.library.thisRemovesSavedFoldersPreferencesFiltersAnnotations")}</p>
-            </div>
-            <button
-              type="button"
-              onClick={handleResetAppData}
-              className="ui-btn-danger"
-            >
-              {t("settings.library.resetAppData")}
-            </button>
-          </SettingsSectionCard>
-        </div>
       </AdvancedSection>
     </SettingsPanel>
   );

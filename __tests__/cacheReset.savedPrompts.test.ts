@@ -8,7 +8,7 @@ describe('resetAllCaches saved prompts preservation', () => {
     vi.unstubAllGlobals();
   });
 
-  it('does not delete the dedicated browser prompt database', async () => {
+  it('does not delete browser databases containing user data', async () => {
     vi.useFakeTimers();
     const deleted: string[] = [];
     const deleteDatabase = vi.fn((name: string) => {
@@ -28,7 +28,7 @@ describe('resetAllCaches saved prompts preservation', () => {
 
     await resetAllCaches();
 
-    expect(deleted).toEqual(['image-metahub-preferences']);
+    expect(deleted).toEqual([]);
     expect(deleted).not.toContain(SAVED_PROMPTS_DATABASE_NAME);
   });
 });

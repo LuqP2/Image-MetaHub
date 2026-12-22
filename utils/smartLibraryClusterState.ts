@@ -1,6 +1,8 @@
 import type { ImageCluster, IndexedImage } from '../types';
 import { CLUSTERING_FREE_TIER_LIMIT, CLUSTERING_PREVIEW_LIMIT } from '../hooks/useFeatureAccess';
 
+export const LIBRARY_CLUSTER_SNAPSHOT_KEY = 'image-metahub-library';
+
 export interface SmartLibraryClusteringMetadata {
   processedCount: number;
   remainingCount: number;

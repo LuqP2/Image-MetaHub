@@ -15,7 +15,7 @@ import {
   patchLegacyUserData,
   ensureManualTagExists,
   getAllManualTagNames,
-  getAnnotation as getLegacyAnnotation,
+  readLegacyImageData,
   getShadowMetadata as getLegacyShadow,
   loadAllAnnotations as loadAllLegacyAnnotations,
   loadLegacyShadowNotes,
@@ -373,14 +373,7 @@ export async function hydrateUserDataForImages(images: IndexedImage[]): Promise<
   registerStableUserDataImages(images);
   const status = await getUserDataPersistenceStatus();
   if (status.authority !== 'sqlite') {
-    const annotations = new Map<string, ImageAnnotations>();
-    const shadows = new Map<string, ShadowMetadata>();
-    await Promise.all(images.map(async (image) => {
-      const [annotation, shadow] = await Promise.all([getLegacyAnnotation(image.id), getLegacyShadow(image.id)]);
-      if (annotation) annotations.set(image.id, annotation);
-      if (shadow) shadows.set(image.id, shadow);
-    }));
-    return { annotations, shadows };
+    return readLegacyImageData(images.map(image => image.id));
   }
   const values = await syncImageDomains(images.map((image) => image.id), ['annotation', 'shadow']);
   const annotations = new Map<string, ImageAnnotations>();

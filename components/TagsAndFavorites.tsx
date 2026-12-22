@@ -46,6 +46,7 @@ const TagsAndFavorites: React.FC = () => {
   const setExcludedAutoTags = useImageStore((state) => state.setExcludedAutoTags);
   const renameTag = useImageStore((state) => state.renameTag);
   const renameAutoTag = useImageStore((state) => state.renameAutoTag);
+  const isClearingAutoTags = useImageStore(state => state.isClearingAutoTags);
   const removeAutoTags = useImageStore((state) => state.removeAutoTags);
   const clearTag = useImageStore((state) => state.clearTag);
   const deleteTag = useImageStore((state) => state.deleteTag);
@@ -561,12 +562,13 @@ const TagsAndFavorites: React.FC = () => {
                     </div>
                     <button
                       type="button"
+                      disabled={isClearingAutoTags}
                       onClick={() => {
                         if (window.confirm(t('libraryTags.deleteAllAutoConfirm'))) removeAutoTags();
                       }}
                       className="text-xs text-gray-400 hover:text-red-400"
                     >
-                      {t('librarySearch.clearAll')}
+                      {isClearingAutoTags ? t('libraryTags.clearingAutoTags') : t('librarySearch.clearAll')}
                     </button>
                     {(selectedAutoTags.length > 0 || excludedAutoTags.length > 0) && (
                       <button

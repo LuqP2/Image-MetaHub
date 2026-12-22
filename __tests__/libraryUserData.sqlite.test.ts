@@ -1,0 +1,113 @@
+// @vitest-environment node
+import { DatabaseSync } from 'node:sqlite';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { registerLibraryUserData } from '../electron/libraryUserData.mjs';
+
+let profile: string;
+let close: (() => void) | undefined;
+const sender = {};
+type Handler = (event: { sender: object }, request?: unknown) => unknown;
+
+function open() {
+  const handlers = new Map<string, Handler>();
+  close = registerLibraryUserData({
+    ipcMain: { handle: (name: string, handler: Handler) => handlers.set(name, handler) },
+    userDataPath: profile,
+    isAuthorized: (candidate: object) => candidate === sender,
+  });
+  return (name: string, request?: unknown) => handlers.get(name)!({ sender }, request);
+}
+
+beforeEach(async () => {
+  profile = await fs.mkdtemp(path.join(os.tmpdir(), 'imh-library-user-data-test-'));
+});
+
+afterEach(async () => {
+  close?.();
+  close = undefined;
+  await fs.rm(profile, { recursive: true, force: true });
+});
+
+describe('isolated SQLite library storage', () => {
+  it('blocks writes before import, validates the import and preserves membership across reopening', async () => {
+    const ipc = open();
+    const collection = { id: 'fixture', name: 'Fixture', imageIds: ['file-1', 'offline-file'] };
+    expect(ipc('library-collections', { action: 'status' })).toEqual({ ready: false });
+    expect(() => ipc('library-collections', { action: 'put', collections: [collection] })).toThrow('migrat');
+    expect(() => ipc('library-collections', { action: 'migrate', collections: [collection, collection] })).toThrow('count');
+    expect(ipc('library-collections', { action: 'status' })).toEqual({ ready: false });
+    ipc('library-collections', { action: 'migrate', collections: [collection] });
+    const backupFolder = path.join(profile, 'provenance', 'library-user-data-backups');
+    const [backupName] = await fs.readdir(backupFolder);
+    const snapshot = new DatabaseSync(path.join(backupFolder, backupName), { readOnly: true });
+    try {
+      expect(JSON.parse(String(snapshot.prepare('SELECT payload FROM collections').get()?.payload))).toEqual(collection);
+    } finally {
+      snapshot.close();
+    }
+    close?.();
+    const restarted = open();
+    expect(restarted('library-collections', { action: 'list' })).toEqual({ collections: [collection] });
+    restarted('library-collections', { action: 'migrate', collections: [] });
+    expect(restarted('library-collections', { action: 'list' })).toEqual({ collections: [collection] });
+  });
+
+  it('keeps the auto-tag removal generation after restarting', () => {
+    const ipc = open();
+    expect(ipc('auto-tag-generation')).toBe(0);
+    expect(ipc('auto-tag-generation', { clear: true })).toBe(1);
+    close?.();
+    const restarted = open();
+    expect(restarted('auto-tag-generation')).toBe(1);
+    expect(restarted('auto-tag-generation', { clear: true })).toBe(2);
+  });
+
+  it('preserves annotations, notes and collection membership in a validated restore', () => {
+    const ipc = open();
+    const fixture = {
+      annotations: [{ imageId: 'offline-file', isFavorite: true, tags: ['synthetic'], addedAt: 1, updatedAt: 1 }],
+      shadows: [{ imageId: 'offline-file', notes: 'synthetic note', updatedAt: 1 }],
+      manualTags: [{ name: 'synthetic', createdAt: 1, updatedAt: 1 }],
+      clusterPreferences: [],
+      automationRules: [],
+    };
+    expect(() => ipc('library-personal-records', { action: 'migrate', snapshot: { annotations: [] } })).toThrow('incomplete');
+    expect(ipc('library-personal-records', { action: 'status' })).toEqual({ ready: false });
+    ipc('library-personal-records', { action: 'migrate', snapshot: fixture });
+    const collection = { id: 'fixture', name: 'Fixture', imageIds: ['offline-file'] };
+    ipc('library-collections', { action: 'migrate', collections: [collection] });
+    const snapshot = ipc('library-user-data-backup', { action: 'create' }) as { id: string };
+    ipc('library-personal-records', {
+      action: 'patch', domain: 'annotations', id: 'offline-file',
+      patch: { set: { isFavorite: false }, removeTags: ['synthetic'] },
+    });
+    ipc('library-collections', { action: 'delete', id: 'fixture' });
+    ipc('library-user-data-backup', { action: 'restore', id: snapshot.id });
+    close?.();
+    const restarted = open();
+    for (const [domain, records] of Object.entries(fixture)) {
+      expect(restarted('library-personal-records', { action: 'read', domain })).toEqual({ records });
+    }
+    expect(restarted('library-collections', { action: 'list' })).toEqual({ collections: [collection] });
+  });
+
+  it('imports and reads a batch from 50,000 synthetic records', () => {
+    const ipc = open();
+    const annotations = Array.from({ length: 50_000 }, (_, index) => ({
+      imageId: (index < 29_000 ? 'synthetic-folder-a::' : 'synthetic-folder-b::') + index,
+      tags: [index % 2 ? 'odd' : 'even'],
+      isFavorite: index % 10 === 0,
+    }));
+    ipc('library-personal-records', {
+      action: 'migrate',
+      snapshot: { annotations, shadows: [], manualTags: [], clusterPreferences: [], automationRules: [] },
+    });
+    const selected = [annotations[0], annotations[28_999], annotations[49_999]];
+    expect(ipc('library-personal-records', {
+      action: 'read', domain: 'annotations', ids: selected.map(record => record.imageId),
+    })).toEqual({ records: selected });
+  }, 30_000);
+});

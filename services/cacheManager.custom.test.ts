@@ -49,6 +49,7 @@ describe('CacheManager', () => {
       });
       vi.spyOn(cacheManager, 'iterateCachedMetadata').mockImplementation(async (_directoryPath, _scanSubfolders, onChunk) => {
         await onChunk(mockCachedMetadata);
+        return true;
       });
 
       // Current files on disk (same timestamps as cache)

@@ -1,3 +1,4 @@
+import { readSqliteLibraryRecords, sqliteLibraryBridge } from './sqliteLibraryUserData';
 import type { ImageAnnotations } from '../types';
 import { openPreferencesDatabase, PREFERENCES_STORE_NAMES } from './preferencesDb';
 import { getUserDataPersistenceStatus } from './userDataPersistenceAdapter';
@@ -10,10 +11,30 @@ function readAll<T>(store: IDBObjectStore): Promise<T[]> {
   });
 }
 
+async function buildAnnotationBackup(annotations: ImageAnnotations[], tags: { name: string }[]) {
+  return {
+    format: 'image-metahub-annotations',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    manualTags: tags.map(({ name }) => name),
+    annotations: annotations
+      .filter(({ tags, isFavorite }) => tags.length > 0 || isFavorite)
+      .map(({ imageId, tags, isFavorite }) => ({ imageId, tags, isFavorite })),
+  };
+}
+
 export async function createAnnotationBackup() {
   const status = await getUserDataPersistenceStatus();
   if (status.authority === 'sqlite') {
     throw new Error('Export is unavailable when experimental SQLite annotation storage is active.');
+  }
+
+  if (sqliteLibraryBridge()) {
+    const [annotations, tags] = await Promise.all([
+      readSqliteLibraryRecords<ImageAnnotations>('annotations'),
+      readSqliteLibraryRecords<{ name: string }>('manualTags'),
+    ]);
+    return buildAnnotationBackup(annotations, tags);
   }
 
   let openError: unknown;
@@ -33,15 +54,7 @@ export async function createAnnotationBackup() {
       readAll<{ name: string }>(transaction.objectStore(manualTags)),
     ]);
 
-    return {
-      format: 'image-metahub-annotations',
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      manualTags: tags.map(({ name }) => name),
-      annotations: annotations
-        .filter(({ tags, isFavorite }) => tags.length > 0 || isFavorite)
-        .map(({ imageId, tags, isFavorite }) => ({ imageId, tags, isFavorite })),
-    };
+    return buildAnnotationBackup(annotations, tags);
   } finally {
     db.close();
   }

@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 
+import { readSqliteLibraryRecords, sqliteLibraryBridge } from './sqliteLibraryUserData';
 import type {
   AdvancedFilters,
   AutomationRule,
@@ -181,6 +182,10 @@ const sortRules = (rules: AutomationRule[]): AutomationRule[] =>
   });
 
 export async function getAllAutomationRules(): Promise<AutomationRule[]> {
+  if (sqliteLibraryBridge()) {
+    const rules = await readSqliteLibraryRecords<AutomationRule>('automationRules');
+    return sortRules(rules.map(rule => normalizeAutomationRule(rule)));
+  }
   if (isPersistenceDisabled) {
     return sortRules(Array.from(inMemoryRules.values()));
   }
@@ -226,6 +231,11 @@ export async function saveAutomationRule(rule: AutomationRule): Promise<void> {
     ...rule,
     updatedAt: Date.now(),
   });
+  const sqlite = sqliteLibraryBridge();
+  if (sqlite) {
+    await sqlite({ action: 'put', domain: 'automationRules', records: [normalizedRule] });
+    return;
+  }
   inMemoryRules.set(normalizedRule.id, normalizedRule);
 
   if (isPersistenceDisabled) {
@@ -274,6 +284,11 @@ export async function saveAutomationRule(rule: AutomationRule): Promise<void> {
 }
 
 export async function deleteAutomationRule(ruleId: string): Promise<void> {
+  const sqlite = sqliteLibraryBridge();
+  if (sqlite) {
+    await sqlite({ action: 'delete', domain: 'automationRules', ids: [ruleId] });
+    return;
+  }
   inMemoryRules.delete(ruleId);
 
   if (isPersistenceDisabled) {
