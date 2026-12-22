@@ -53,6 +53,17 @@ const normalizePath = (path: string) => path.replace(/\\/g, '/').replace(/\/+$/,
 const toForwardSlashes = (path: string) => normalizePath(path);
 const makeNodeKey = (rootId: string, relativePath: string) => `${rootId}::${relativePath === '' ? '.' : relativePath}`;
 
+const expandedFolderStorageKey = 'image-metahub-expanded-library-folders';
+
+const readExpandedFolders = (): Set<string> => {
+  try {
+    const keys: unknown = JSON.parse(window.localStorage.getItem(expandedFolderStorageKey) ?? '[]');
+    return new Set(Array.isArray(keys) ? keys.filter((key): key is string => typeof key === 'string') : []);
+  } catch {
+    return new Set();
+  }
+};
+
 type NativeFileDragSource = { directoryPath: string; relativePath: string; imageId?: string };
 
 const getBasename = (path: string) => path.replace(/\\/g, '/').split('/').filter(Boolean).pop() || '';
@@ -330,12 +341,12 @@ export default function DirectoryList({
   onIncludeFolder
 }: DirectoryListProps) {
   const { t } = useTranslation();
-  const [expandedNodes, setExpandedNodes] = useState<Set<string>>(new Set());
+  const [expandedNodes, setExpandedNodes] = useState(readExpandedFolders);
   const [subfolderCache, setSubfolderCache] = useState<Map<string, SubfolderNode[]>>(new Map());
   const [loadingNodes, setLoadingNodes] = useState<Set<string>>(new Set());
   const [autoMarkedNodes, setAutoMarkedNodes] = useState<Set<string>>(new Set());
   const [isExpanded, setIsExpanded] = useState(true);
-  const [autoExpandedDirs, setAutoExpandedDirs] = useState<Set<string>>(new Set());
+  const attemptedSubfolderLoads = useRef(new Set<string>());
   const [dragOverPath, setDragOverPath] = useState<string | null>(null);
   const [isTransferring, setIsTransferring] = useState(false);
   const clipboard = useImageStore(state => state.clipboard);
@@ -433,45 +444,27 @@ export default function DirectoryList({
     }
   }, []);
 
-  // Auto-expand and load subfolders for newly added directories
   useEffect(() => {
-    if (!scanSubfolders || !directories.length) return;
+    try {
+      window.localStorage.setItem(expandedFolderStorageKey, JSON.stringify([...expandedNodes]));
+    } catch (error) {
+      console.warn('Failed to save expanded library folders:', error);
+    }
+  }, [expandedNodes]);
 
-    directories.forEach(dir => {
-      const rootKey = makeNodeKey(dir.id, '');
-      
-      // Only auto-expand if not already expanded/loading and not previously auto-expanded
-      if (!expandedNodes.has(rootKey) && !loadingNodes.has(rootKey) && !autoExpandedDirs.has(dir.id)) {
-        setAutoExpandedDirs(prev => new Set(prev).add(dir.id));
-        setExpandedNodes(prev => new Set(prev).add(rootKey));
-        
-        // Load subfolders if not already cached
-        if (!subfolderCache.has(rootKey)) {
-          void loadSubfolders(rootKey, dir.path, dir);
-        }
-      }
-    });
-  }, [directories, scanSubfolders, expandedNodes, loadingNodes, subfolderCache, autoExpandedDirs, loadSubfolders]);
-
-  const handleToggleNode = useCallback((nodeKey: string, nodePath: string, rootDirectory: Directory) => {
-    let shouldLoad = false;
+  const handleToggleNode = useCallback((nodeKey: string) => {
+    // Reopening a folder allows a failed listing to be retried.
+    attemptedSubfolderLoads.current.delete(nodeKey);
     setExpandedNodes(prev => {
       const next = new Set(prev);
       if (next.has(nodeKey)) {
         next.delete(nodeKey);
       } else {
         next.add(nodeKey);
-        if (!subfolderCache.has(nodeKey)) {
-          shouldLoad = true;
-        }
       }
       return next;
     });
-
-    if (shouldLoad) {
-      void loadSubfolders(nodeKey, nodePath, rootDirectory);
-    }
-  }, [loadSubfolders, subfolderCache]);
+  }, []);
 
   const handleOpenInExplorer = async (path: string) => {
     try {
@@ -656,7 +649,7 @@ export default function DirectoryList({
               <button
                 onClick={(e) => {
                   e.stopPropagation();
-                  handleToggleNode(childKey, child.path, rootDirectory);
+                  handleToggleNode(childKey);
                 }}
                 className="text-gray-500 hover:text-gray-300 transition-colors mr-1 flex-shrink-0"
                 title={isExpandedNode ? t('libraryFolders.hideSubfolders') : t('libraryFolders.showSubfolders')}
@@ -833,6 +826,20 @@ export default function DirectoryList({
   }, [directories, expandedNodes, loadingNodes, scanSubfolders, subfolderCache]);
 
   useEffect(() => {
+    if (!scanSubfolders || !isExpanded || !window.electronAPI?.listSubfolders) return;
+
+    // Nested folders appear here after the listing for their parent comes back.
+    const attempted = attemptedSubfolderLoads.current;
+    for (const node of visibleNodes) {
+      if (!node.isExpanded || subfolderCache.has(node.key) || loadingNodes.has(node.key) || attempted.has(node.key)) {
+        continue;
+      }
+      attempted.add(node.key);
+      void loadSubfolders(node.key, node.path, node.rootDirectory);
+    }
+  }, [isExpanded, loadSubfolders, loadingNodes, scanSubfolders, subfolderCache, visibleNodes]);
+
+  useEffect(() => {
     const handleGlobalPointerDown = (event: MouseEvent) => {
       if (!treeRef.current?.contains(event.target as Node)) {
         treeKeyboardActiveRef.current = false;
@@ -927,7 +934,7 @@ export default function DirectoryList({
       if (event.key === 'ArrowRight' && scanSubfolders && currentNode.hasSubfolders) {
         event.preventDefault();
         if (!currentNode.isExpanded) {
-          handleToggleNode(currentNode.key, currentNode.path, currentNode.rootDirectory);
+          handleToggleNode(currentNode.key);
           return;
         }
 
@@ -941,7 +948,7 @@ export default function DirectoryList({
       if (event.key === 'ArrowLeft') {
         event.preventDefault();
         if (currentNode.isExpanded && currentNode.hasSubfolders) {
-          handleToggleNode(currentNode.key, currentNode.path, currentNode.rootDirectory);
+          handleToggleNode(currentNode.key);
           return;
         }
 
@@ -1081,7 +1088,7 @@ export default function DirectoryList({
                     <div className="relative z-10 flex items-center overflow-hidden flex-1 min-w-0">
                       {hasSubfolders ? (
                         <button
-                          onClick={() => handleToggleNode(rootKey, dir.path, dir)}
+                          onClick={() => handleToggleNode(rootKey)}
                           className="text-gray-400 hover:text-gray-300 transition-colors flex-shrink-0"
                           title={isRootExpanded ? t('libraryFolders.hideSubfolders') : t('libraryFolders.showSubfolders')}
                           aria-label={isRootExpanded ? t('libraryFolders.hideSubfolders') : t('libraryFolders.showSubfolders')}
