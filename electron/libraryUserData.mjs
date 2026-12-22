@@ -13,7 +13,7 @@ const recordKeys = {
   automationRules: 'id',
 };
 
-export function registerLibraryUserData({ ipcMain, userDataPath, isAuthorized, usesAlternateAnnotationStorage = () => false }) {
+export function registerLibraryUserData({ ipcMain, userDataPath, isAuthorized, getDetachedViewerImageId = () => undefined, usesAlternateAnnotationStorage = () => false }) {
   const directory = path.join(userDataPath, PROVENANCE_DIRECTORY_NAME);
   const databasePath = path.join(directory, 'library-user-data.sqlite');
   const authorityPath = path.join(directory, 'library-user-data.active');
@@ -128,7 +128,17 @@ export function registerLibraryUserData({ ipcMain, userDataPath, isAuthorized, u
     return Number(db.prepare('SELECT generation FROM auto_tag_preferences WHERE id = 1').get()?.generation ?? 0);
   });
   ipcMain.handle('library-personal-records', (event, request) => {
-    if (!isAuthorized(event.sender)) throw new Error('Library data is unavailable in this window.');
+    if (!isAuthorized(event.sender)) {
+      const imageId = getDetachedViewerImageId(event.sender);
+      const canAccessImage = request?.domain === 'shadows' && (
+        (request.action === 'read' && Array.isArray(request.ids) &&
+          request.ids.length === 1 && request.ids[0] === imageId) ||
+        (request.action === 'patch' && request.id === imageId)
+      );
+      if (!imageId || (request?.action !== 'status' && !canAccessImage)) {
+        throw new Error('Library data is unavailable in this window.');
+      }
+    }
     const db = open();
     const imported = Boolean(db.prepare("SELECT 1 FROM imports WHERE domain = 'personal_records'").get());
     if (request?.action === 'status') return { ready: imported };

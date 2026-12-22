@@ -9,6 +9,7 @@ import { registerLibraryUserData } from '../electron/libraryUserData.mjs';
 let profile: string;
 let close: (() => void) | undefined;
 const sender = {};
+const detachedViewer = {};
 type Handler = (event: { sender: object }, request?: unknown) => unknown;
 
 function open() {
@@ -17,8 +18,9 @@ function open() {
     ipcMain: { handle: (name: string, handler: Handler) => handlers.set(name, handler) },
     userDataPath: profile,
     isAuthorized: (candidate: object) => candidate === sender,
+    getDetachedViewerImageId: (candidate: object) => candidate === detachedViewer ? 'viewer-image' : undefined,
   });
-  return (name: string, request?: unknown) => handlers.get(name)!({ sender }, request);
+  return (name: string, request?: unknown, caller = sender) => handlers.get(name)!({ sender: caller }, request);
 }
 
 beforeEach(async () => {
@@ -53,6 +55,29 @@ describe('isolated SQLite library storage', () => {
     expect(restarted('library-collections', { action: 'list' })).toEqual({ collections: [collection] });
     restarted('library-collections', { action: 'migrate', collections: [] });
     expect(restarted('library-collections', { action: 'list' })).toEqual({ collections: [collection] });
+  });
+
+  it('lets a detached viewer edit shadow metadata for its image only', () => {
+    const ipc = open();
+    const channel = 'library-personal-records';
+    ipc(channel, {
+      action: 'migrate',
+      snapshot: { annotations: [], shadows: [], manualTags: [], clusterPreferences: [], automationRules: [] },
+    });
+    expect(ipc(channel, { action: 'status' }, detachedViewer)).toEqual({ ready: true });
+    ipc(channel, { action: 'patch', domain: 'shadows', id: 'viewer-image', patch: { set: { notes: 'Synthetic note' } } }, detachedViewer);
+    expect(ipc(channel, { action: 'read', domain: 'shadows', ids: ['viewer-image'] }, detachedViewer)).toMatchObject({
+      records: [{ imageId: 'viewer-image', notes: 'Synthetic note' }],
+    });
+    for (const request of [
+      { action: 'read', domain: 'shadows' },
+      { action: 'read', domain: 'shadows', ids: ['other-image'] },
+      { action: 'patch', domain: 'annotations', id: 'viewer-image' },
+      { action: 'migrate' },
+    ]) {
+      expect(() => ipc(channel, request, detachedViewer)).toThrow('unavailable in this window');
+    }
+    expect(() => ipc('library-user-data-backup', { action: 'list' }, detachedViewer)).toThrow('unavailable in this window');
   });
 
   it('keeps the auto-tag removal generation after restarting', () => {

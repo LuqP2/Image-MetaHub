@@ -3571,6 +3571,14 @@ app.whenReady().then(async () => {
     ipcMain,
     userDataPath: app.getPath('userData'),
     isAuthorized: sender => sender === mainWindow?.webContents,
+    getDetachedViewerImageId: sender => {
+      for (const [sessionId, viewerWindow] of detachedImageViewerWindows) {
+        if (!viewerWindow.isDestroyed() && sender === viewerWindow.webContents) {
+          return detachedImageViewerSnapshots.get(sessionId)?.image?.id;
+        }
+      }
+      return undefined;
+    },
     usesAlternateAnnotationStorage: () => stableIdentityUserDataService?.getStatus().authority === 'sqlite',
   });
   app.once('will-quit', closeLibraryUserData);
