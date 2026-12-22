@@ -1,3 +1,5 @@
+import { LIBRARY_CLUSTER_SNAPSHOT_KEY } from '../utils/smartLibraryClusterState';
+import { currentAutoTagGeneration, discardClearedAutoTags, loadAutoTagGeneration } from '../services/autoTagGeneration';
 import { getLibraryNotesText, toLazyLibraryQueryImage } from '../services/libraryQuery/dataset';
 import { createLibraryComparator } from '../services/libraryQuery/execute';
 import { captureWorkerCriteria } from '../services/libraryQuery/storeAdapter';
@@ -111,7 +113,8 @@ type ThumbnailEntryState = {
 type DirectoryProgressState = {
     current: number;
     total: number;
-    source?: 'watcher';
+    phase?: 'loading-cache' | 'checking' | 'repairing' | 'updating' | 'saving';
+  source?: 'watcher';
 };
 
 type FacetCountMap = Map<string, number>;
@@ -617,8 +620,9 @@ interface ImageState {
   isLibraryQueryPending: boolean;
   progress: { current: number; total: number } | null;
   directoryProgress: Record<string, DirectoryProgressState>;
+  backgroundIndexingPaused: boolean;
   enrichmentProgress: { processed: number; total: number } | null;
-  clusterCacheLookup: { directoryPath: string; scanSubfolders: boolean; hasCache: boolean } | null;
+  clusterCacheLookup: { directoryPath: string; scanSubfolders: boolean; hasCache: boolean; outdated?: boolean } | null;
   indexingState: 'idle' | 'indexing' | 'paused' | 'completed';
   error: string | null;
   success: string | null;
@@ -698,6 +702,7 @@ interface ImageState {
   favoriteFilterMode: InclusionFilterMode;
   selectedRatings: ImageRating[];
   isAnnotationsLoaded: boolean;
+  userDataLoadFailed: { annotations?: boolean; collections?: boolean };
   activeWatchers: Set<string>; // IDs das pastas sendo monitoradas
   refreshingDirectories: Set<string>;
 
@@ -719,6 +724,7 @@ interface ImageState {
   autoTaggingProgress: { current: number; total: number; message: string } | null;
   autoTaggingWorker: Worker | null;
   isAutoTagging: boolean;
+  isClearingAutoTags: boolean;
   autoTaggingImageId: string | null;
   lineageWorker: Worker | null;
   isLineageRebuildSuspended: boolean;
@@ -990,9 +996,9 @@ export const useImageStore = create<ImageState>((set, get) => {
             return;
         }
 
-        const imagesToAdd = drainAll
+        const imagesToAdd = (drainAll
             ? pendingImagesQueue
-            : pendingImagesQueue.slice(0, MAX_PENDING_IMAGES_PER_FLUSH);
+            : pendingImagesQueue.slice(0, MAX_PENDING_IMAGES_PER_FLUSH)).map(discardClearedAutoTags);
         pendingImagesQueue = drainAll
             ? []
             : pendingImagesQueue.slice(imagesToAdd.length);
@@ -1078,7 +1084,7 @@ export const useImageStore = create<ImageState>((set, get) => {
         }
 
         flushPendingImages(true);
-        const updatesToMerge = pendingMergeQueue;
+        const updatesToMerge = pendingMergeQueue.map(discardClearedAutoTags);
         pendingMergeQueue = [];
         if (pendingMergeTimer) {
             clearTimeout(pendingMergeTimer);
@@ -2454,6 +2460,34 @@ export const useImageStore = create<ImageState>((set, get) => {
         return [shadow?.assetId ? noteAssetKey(shadow.assetId) : noteImageKey(image.id), shadow?.notes] as const;
     }), beforeLoad);
 
+    let autoTagStartEpoch = 0;
+    let clearAutoTagsInFlight: Promise<void> | undefined;
+
+    const clearAllAutoTags = () => {
+        if (clearAutoTagsInFlight) return clearAutoTagsInFlight;
+        set({ isClearingAutoTags: true, error: null });
+        clearAutoTagsInFlight = loadAutoTagGeneration(true).then(() => {
+            set(state => {
+                const nextState = {
+                    ...state,
+                    images: state.images.map(discardClearedAutoTags),
+                    selectedAutoTags: [],
+                    excludedAutoTags: [],
+                    tfidfModel: null,
+                };
+                return { ...nextState, ...filterAndSort(nextState) };
+            });
+            get().refreshAvailableAutoTags();
+        }).catch(error => {
+            console.error('Could not save removal of auto-tags:', error);
+            set({ error: 'Failed to save auto-tag changes.' });
+        }).finally(() => {
+            clearAutoTagsInFlight = undefined;
+            set({ isClearingAutoTags: false });
+        });
+        return clearAutoTagsInFlight;
+    };
+
     const editAutoTags = (edit: (image: IndexedImage) => string[] | undefined) => {
         const changedByDirectory = new Map<string, IndexedImage[]>();
         set(state => {
@@ -2523,6 +2557,7 @@ export const useImageStore = create<ImageState>((set, get) => {
         isLibraryQueryPending: false,
         progress: null,
         directoryProgress: {},
+        backgroundIndexingPaused: false,
         enrichmentProgress: null,
         clusterCacheLookup: null,
         indexingState: 'idle',
@@ -2582,6 +2617,7 @@ export const useImageStore = create<ImageState>((set, get) => {
         favoriteFilterMode: 'neutral',
         selectedRatings: [],
         isAnnotationsLoaded: false,
+            userDataLoadFailed: {},
         activeWatchers: new Set(),
         refreshingDirectories: new Set(),
 
@@ -2598,6 +2634,7 @@ export const useImageStore = create<ImageState>((set, get) => {
         autoTaggingProgress: null,
         autoTaggingWorker: null,
         isAutoTagging: false,
+        isClearingAutoTags: false,
         autoTaggingImageId: null,
         lineageWorker: null,
         isLineageRebuildSuspended: false,
@@ -3063,11 +3100,11 @@ export const useImageStore = create<ImageState>((set, get) => {
                 return;
             }
 
-            let updatesToApply = updatedImages;
+            let updatesToApply = updatedImages.map(discardClearedAutoTags);
             if (state.refreshingDirectories.size > 0) {
                 const deferredUpdates: IndexedImage[] = [];
                 const immediateUpdates: IndexedImage[] = [];
-                for (const image of updatedImages) {
+                for (const image of updatesToApply) {
                     if (image.directoryId && state.refreshingDirectories.has(image.directoryId)) {
                         deferredUpdates.push(image);
                     } else {
@@ -3526,7 +3563,14 @@ export const useImageStore = create<ImageState>((set, get) => {
         getSemanticSearchScopeSnapshot,
         getSemanticTextQueryScopeSnapshot,
         loadCollections: async () => {
-            const persistedCollections = await getAllSmartCollections();
+            let persistedCollections: SmartCollection[];
+            try {
+                persistedCollections = await getAllSmartCollections();
+            } catch (error) {
+                console.error('Could not load collections:', error);
+                set(state => ({ userDataLoadFailed: { ...state.userDataLoadFailed, collections: true } }));
+                return;
+            }
             set((state) => {
                 const collections = syncCollectionCounts(persistedCollections, state.images);
                 const activeCollectionId = collections.some((collection) => collection.id === state.activeCollectionId)
@@ -3536,15 +3580,17 @@ export const useImageStore = create<ImageState>((set, get) => {
                 return {
                     collections,
                     activeCollectionId,
+                    userDataLoadFailed: { ...state.userDataLoadFailed, collections: false },
                 };
             });
         },
         loadAutomationRules: async () => {
-            const rules = await getAllAutomationRules();
-            set({
-                automationRules: rules,
-                isAutomationRulesLoaded: true,
-            });
+            try {
+                const rules = await getAllAutomationRules();
+                set({ automationRules: rules, isAutomationRulesLoaded: true });
+            } catch (error) {
+                console.error('Could not load automation rules:', error);
+            }
         },
         createCollection: async (collection) => {
             const state = get();
@@ -3794,7 +3840,7 @@ export const useImageStore = create<ImageState>((set, get) => {
         setFullscreenMode: (isFullscreen) => set({ isFullscreenMode: isFullscreen }),
 
         // Clustering Actions (Phase 2)
-        startClustering: async (directoryPath: string, scanSubfolders: boolean, threshold: number) => {
+        startClustering: async (_directoryPath: string, scanSubfolders: boolean, threshold: number) => {
             const { images, clusteringWorker: existingWorker } = get();
 
             // Cancel existing worker if running
@@ -3857,6 +3903,7 @@ export const useImageStore = create<ImageState>((set, get) => {
                     case 'complete':
                         set({
                             clusters: payload.clusters,
+                            clusterCacheLookup: null,
                             clusteringProgress: null,
                             isClustering: false,
                         });
@@ -3867,7 +3914,7 @@ export const useImageStore = create<ImageState>((set, get) => {
                         import('../services/clusterCacheManager')
                             .then(({ saveClusterCache }) =>
                                 saveClusterCache(
-                                    directoryPath,
+                                    LIBRARY_CLUSTER_SNAPSHOT_KEY,
                                     scanSubfolders,
                                     payload.clusters,
                                     threshold,
@@ -3981,6 +4028,18 @@ export const useImageStore = create<ImageState>((set, get) => {
                 return false;
             }
 
+            const startEpoch = autoTagStartEpoch;
+            let generation: number;
+            try {
+                await clearAutoTagsInFlight;
+                generation = await loadAutoTagGeneration();
+            } catch (error) {
+                console.error('Could not start generation of auto-tags:', error);
+                set({ error: 'The auto-tag index is unavailable.' });
+                return false;
+            }
+            if (startEpoch !== autoTagStartEpoch || get().isAutoTagging || clearAutoTagsInFlight) return false;
+
             const worker = new Worker(
                 new URL('../services/workers/autoTaggingWorker.ts', import.meta.url),
                 { type: 'module' }
@@ -4010,6 +4069,11 @@ export const useImageStore = create<ImageState>((set, get) => {
                         set({ autoTaggingProgress: payload });
                         break;
                     case 'complete': {
+                        if (generation !== currentAutoTagGeneration()) {
+                            set({ isAutoTagging: false, autoTaggingProgress: null });
+                            finish(false);
+                            break;
+                        }
                         const generatedAt = Date.now();
                         const tagMap = new Map<string, string[]>();
                         // Optimization: Replace Object.entries().forEach with for...in and chained .map().filter() with a single loop
@@ -4039,6 +4103,7 @@ export const useImageStore = create<ImageState>((set, get) => {
                                     ...img,
                                     autoTags: tags,
                                     autoTagsGeneratedAt: generatedAt,
+                                    autoTagsGeneration: generation,
                                 };
                             });
 
@@ -4083,7 +4148,7 @@ export const useImageStore = create<ImageState>((set, get) => {
 
                         if (!targetImageId && payload.autoTags && payload.tfidfModel) {
                             import('../services/clusterCacheManager')
-                                .then(({ saveAutoTagCache }) => saveAutoTagCache(directoryPath, scanSubfolders, payload.autoTags, payload.tfidfModel))
+                                .then(({ saveAutoTagCache }) => saveAutoTagCache(directoryPath, scanSubfolders, payload.autoTags, payload.tfidfModel, generation))
                                 .catch(error => {
                                     console.warn('Failed to save auto-tag cache:', error);
                                 });
@@ -4131,6 +4196,7 @@ export const useImageStore = create<ImageState>((set, get) => {
         startAutoTaggingForImage: (imageId) => get().startAutoTagging('', false, { targetImageId: imageId }),
 
         cancelAutoTagging: () => {
+            autoTagStartEpoch += 1;
             const { autoTaggingWorker } = get();
             if (autoTaggingWorker) {
                 autoTaggingWorker.postMessage({ type: 'cancel' });
@@ -4208,12 +4274,10 @@ export const useImageStore = create<ImageState>((set, get) => {
                 tags = await getAllAuthoritativeTags();
             } catch (error) {
                 console.error('Authoritative user data is unavailable:', error);
-                set({
-                    annotations: new Map(),
-                    availableTags: [],
-                    isAnnotationsLoaded: true,
-                    error: error instanceof Error ? error.message : String(error),
-                });
+                set(state => ({
+                    isAnnotationsLoaded: false,
+                    userDataLoadFailed: { ...state.userDataLoadFailed, annotations: true },
+                }));
                 return;
             }
             const queuedMetadataImports = drainPendingMetadataTagImports();
@@ -4227,6 +4291,7 @@ export const useImageStore = create<ImageState>((set, get) => {
                     annotations: annotationsMap,
                     availableTags: tags,
                     isAnnotationsLoaded: true,
+                    userDataLoadFailed: { ...state.userDataLoadFailed, annotations: false },
                     images: updatedImages,
                 };
 
@@ -4260,24 +4325,41 @@ export const useImageStore = create<ImageState>((set, get) => {
             registerStableUserDataImages(images);
             ensureStableUserDataSubscription();
             const beforeLoad = get().searchNotes;
+            const annotationsBeforeLoad = get().annotations;
             try {
                 const hydrated = await hydrateUserDataForImages(images);
                 applyHydratedSearchNotes(images, hydrated.shadows, beforeLoad);
                 set(state => {
-                    const annotations = new Map(state.annotations);
-                    const currentHydratedIds = new Set(state.images
-                        .filter((image) => requestedIdentity.get(image.id) === `${image.assetId ?? ''}\0${image.revisionId ?? ''}\0${image.provenanceLocationId ?? ''}`)
-                        .map((image) => image.id));
-                    for (const imageId of currentHydratedIds) annotations.delete(imageId);
-                    for (const annotation of hydrated.annotations.values()) {
-                        if (currentHydratedIds.has(annotation.imageId)) annotations.set(annotation.imageId, annotation);
+                    const changes = new Map<string, ImageAnnotations | undefined>();
+                    const matches = (left?: ImageAnnotations, right?: ImageAnnotations) =>
+                        left === right || Boolean(left && right &&
+                            left.updatedAt === right.updatedAt && left.isFavorite === right.isFavorite &&
+                            left.rating === right.rating && left.tags.length === right.tags.length &&
+                            left.tags.every((tag, index) => tag === right.tags[index]) &&
+                            JSON.stringify(left.suppressedMetadataTags) === JSON.stringify(right.suppressedMetadataTags));
+                    for (const image of state.images) {
+                        const id = image.id;
+                        if (requestedIdentity.get(id) !== `${image.assetId ?? ''}\0${image.revisionId ?? ''}\0${image.provenanceLocationId ?? ''}`) continue;
+                        const current = state.annotations.get(id);
+                        if (current !== annotationsBeforeLoad.get(id)) continue;
+                        const next = hydrated.annotations.get(id);
+                        if (!matches(current, next)) changes.set(id, next);
                     }
-                    const nextImages = state.images.map((image) => {
-                        if (!currentHydratedIds.has(image.id)) return image;
-                        const annotation = annotations.get(image.id);
-                        return annotation
-                            ? { ...image, isFavorite: annotation.isFavorite, tags: annotation.tags, rating: annotation.rating }
-                            : { ...image, isFavorite: false, tags: [], rating: undefined };
+                    if (changes.size === 0) return state;
+                    const annotations = new Map(state.annotations);
+                    for (const [id, annotation] of changes) {
+                        if (annotation) annotations.set(id, annotation);
+                        else annotations.delete(id);
+                    }
+                    const nextImages = state.images.map(image => {
+                        if (!changes.has(image.id)) return image;
+                        const annotation = changes.get(image.id);
+                        return {
+                            ...image,
+                            isFavorite: annotation?.isFavorite ?? false,
+                            tags: annotation?.tags ?? [],
+                            rating: annotation?.rating,
+                        };
                     });
                     const newState = { ...state, annotations, images: nextImages };
                     return { ...newState, ...filterAndSort(newState) };
@@ -4422,6 +4504,10 @@ export const useImageStore = create<ImageState>((set, get) => {
         },
 
         removeAutoTags: (tag) => {
+            if (tag === undefined) {
+                void clearAllAutoTags();
+                return;
+            }
             editAutoTags(image => withoutAutoTag(image, tag));
         },
 
@@ -4994,6 +5080,7 @@ export const useImageStore = create<ImageState>((set, get) => {
             isLibraryQueryPending: false,
             progress: { current: 0, total: 0 },
             directoryProgress: {},
+            backgroundIndexingPaused: false,
             enrichmentProgress: null,
             clusterCacheLookup: null,
             error: null,
@@ -5045,6 +5132,7 @@ export const useImageStore = create<ImageState>((set, get) => {
             favoriteFilterMode: 'neutral',
             selectedRatings: [],
             isAnnotationsLoaded: false,
+            userDataLoadFailed: {},
             activeWatchers: new Set(),
             refreshingDirectories: new Set(),
             clusters: [],
@@ -5056,6 +5144,7 @@ export const useImageStore = create<ImageState>((set, get) => {
             autoTaggingProgress: null,
             autoTaggingWorker: null,
             isAutoTagging: false,
+            isClearingAutoTags: false,
             autoTaggingImageId: null,
             lineageWorker: null,
             isLineageRebuildSuspended: false,

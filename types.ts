@@ -595,6 +595,7 @@ export interface ElectronAPI {
   listSubfolders: (folderPath: string) => Promise<{ success: boolean; subfolders?: { name: string; path: string; realPath?: string }[]; error?: string }>;
   createSubfolder: (parentPath: string, folderName: string) => Promise<{ success: boolean; folder?: { name: string; path: string; realPath?: string }; error?: string }>;
   listDirectoryFiles: (args: { dirPath: string; recursive?: boolean; provenanceRootPath?: string }) => Promise<{
+    scanComplete?: boolean;
     success: boolean;
     files?: { name: string; lastModified: number; size: number; type: string; birthtimeMs?: number; contentModifiedMs?: number }[];
     error?: string;
@@ -741,20 +742,32 @@ export interface ElectronAPI {
   // --- Caching ---
   getCachedData: (cacheId: string) => Promise<{ success: boolean; data?: any; error?: string }>;
   getJsonCacheData: (cacheId: string) => Promise<{ success: boolean; data?: any; error?: string }>;
-  getCacheChunk: (args: { cacheId: string; chunkIndex: number }) => Promise<{ success: boolean; data?: any; error?: string }>;
+  getCacheChunk: (args: { cacheId: string; chunkIndex: number; chunkFile?: string }) => Promise<{ success: boolean; data?: any; error?: string }>;
   getCacheSummary: (cacheId: string) => Promise<{ success: boolean; data?: any; error?: string }>;
   cacheData: (args: { cacheId: string; data: any }) => Promise<{ success: boolean; error?: string }>;
   writeJsonCacheData: (args: { cacheId: string; data: any }) => Promise<{ success: boolean; error?: string }>;
-  prepareCacheWrite: (args: { cacheId: string }) => Promise<{ success: boolean; error?: string }>;
+  libraryPersonalRecords?: (request: import('./services/sqliteLibraryUserData').LibraryPersonalRequest) =>
+    Promise<{ ready?: boolean; records?: unknown[]; payload?: Record<string, unknown> | null }>;
+  libraryUserDataBackup?: (request: { action: 'list' | 'create' } | { action: 'restore'; id: string }) =>
+    Promise<{ id?: string; snapshots?: Array<{ id: string; createdAt: number }> }>;
+  libraryCollections?: (request:
+    | { action: 'status' | 'list' }
+    | { action: 'migrate' | 'put'; collections: SmartCollection[] }
+    | { action: 'delete'; id: string }
+  ) => Promise<{ ready?: boolean; collections?: SmartCollection[] }>;
+  autoTagGeneration?: (options: { clear?: boolean }) => Promise<number>;
+  prepareCacheWrite: (args: { cacheId: string }) => Promise<{ success: boolean; manifestVersion?: string | null; error?: string }>;
   writeCacheChunk: (args: { cacheId: string; chunkIndex: number; data: any }) => Promise<{ success: boolean; error?: string }>;
   finalizeCacheWrite: (args: {
     cacheId: string;
     record: any;
     sourceCacheId?: string;
+    mergeChunks?: boolean;
+    expectedManifestVersion?: string | null;
     // undefined = full rewrite, drop the removed-ids sidecar; 'preserve' = keep
     // it as is; an object replaces it. See the electron.mjs handler.
     tombstones?: 'preserve' | { chunkCount: number; ids: string[] };
-  }) => Promise<{ success: boolean; error?: string }>;
+  }) => Promise<{ success: boolean; manifestVersion?: string; error?: string }>;
   clearCacheData: (cacheId: string) => Promise<{ success: boolean; error?: string }>;
   writeCacheIndex: (args: { cacheId: string; data: { lastScan?: number; chunkCount: number; ids: Record<string, number> } }) => Promise<{ success: boolean; error?: string }>;
   readCacheIndex: (args: { cacheId: string }) => Promise<{ success: boolean; data?: { lastScan?: number; chunkCount: number; ids: Record<string, number> } | null; error?: string }>;
@@ -1591,6 +1604,7 @@ export interface IndexedImage {
   clusterId?: string;            // Cluster this image belongs to
   clusterPosition?: number;      // Position within cluster (0 = cover image)
   autoTags?: string[];           // Auto-generated tags from TF-IDF
+  autoTagsGeneration?: number;
   autoTagsGeneratedAt?: number;  // Timestamp of tag generation
 
   // Internal indexing-pipeline signal only. Set when the embedded metadata was parsed

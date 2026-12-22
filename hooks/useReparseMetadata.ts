@@ -55,6 +55,7 @@ export function useReparseMetadata() {
             clusterPosition: image.clusterPosition,
             autoTags: image.autoTags,
             autoTagsGeneratedAt: image.autoTagsGeneratedAt,
+            autoTagsGeneration: image.autoTagsGeneration,
             enrichmentState: 'enriched',
           });
         } catch (error) {

@@ -4,6 +4,7 @@ import { useFeatureAccess } from './useFeatureAccess';
 import { loadClusterCache, type ClusterCacheEntry } from '../services/clusterCacheManager';
 import type { IndexedImage } from '../types';
 import {
+  LIBRARY_CLUSTER_SNAPSHOT_KEY,
   buildClusterSourceSignatures,
   buildLegacyClusterSourceSignature,
   buildClusterStateSignature,
@@ -40,6 +41,7 @@ export function useClusterCacheRestore(): void {
   const [cacheProbe, setCacheProbe] = useState<{ key: string; cache: ClusterCacheEntry | null } | null>(null);
 
   const primaryPath = directories[0]?.path ?? '';
+  const directoryPaths = useMemo(() => [...new Set(directories.map(directory => directory.path))].sort(), [directories]);
   const directoryCacheKey = `${primaryPath}::${scanSubfolders ? 'recursive' : 'flat'}`;
   // promptImages/clusterSourceSignature only feed the cache-restore effect
   // below, which is a no-op once clusters already exist. buildClusterSourceSignature
@@ -72,7 +74,16 @@ export function useClusterCacheRestore(): void {
     }
     let cancelled = false;
     useImageStore.setState({ clusterCacheLookup: null });
-    loadClusterCache(primaryPath, scanSubfolders)
+    const findSnapshot = async () => {
+      const saved = await loadClusterCache(LIBRARY_CLUSTER_SNAPSHOT_KEY, scanSubfolders);
+      if (saved) return saved;
+      for (const directoryPath of [primaryPath, ...directoryPaths.filter(entry => entry !== primaryPath)]) {
+        const legacy = await loadClusterCache(directoryPath, scanSubfolders);
+        if (legacy) return legacy;
+      }
+      return null;
+    };
+    findSnapshot()
       .then((cache) => {
         if (cancelled) return;
         setCacheProbe({ key: directoryCacheKey, cache });
@@ -89,7 +100,7 @@ export function useClusterCacheRestore(): void {
         });
       });
     return () => { cancelled = true; };
-  }, [directoryCacheKey, primaryPath, scanSubfolders]);
+  }, [directoryCacheKey, directoryPaths, primaryPath, scanSubfolders]);
 
   useEffect(() => {
     if (isLoading || indexingState === 'indexing') {
@@ -129,17 +140,23 @@ export function useClusterCacheRestore(): void {
     }) && canRestoreClusterCacheSource(cache, currentImages, acceptedSignatures,
       getClusterProcessingLimit(canUseFullClustering));
 
-    if (!isCompatible) {
-      // Phase B may still be enriching prompts after isLoading becomes false.
-      // Recheck when its image batches arrive, without rereading the cache.
-      if (!enrichmentProgress) {
-        useImageStore.setState({
-          clusterCacheLookup: { directoryPath: primaryPath, scanSubfolders, hasCache: false },
-        });
-      }
-      return;
-    }
+    if (!isCompatible && enrichmentProgress) return;
 
+    const availableIds = new Set(currentImages.map(image => image.id));
+    const hasVisibleMembers = cache.clusters.some(cluster =>
+      cluster.imageIds.filter(id => availableIds.has(id)).length >= 3);
+    useImageStore.setState({
+      clusterCacheLookup: {
+        directoryPath: primaryPath,
+        scanSubfolders,
+        hasCache: hasVisibleMembers,
+        outdated: !isCompatible && hasVisibleMembers,
+      },
+    });
+    if (!hasVisibleMembers) return;
+
+    // Preserve membership when files are temporarily unavailable. The views
+    // resolve each member against the currently available catalog.
     const metadata = buildClusteringMetadata(currentImages, canUseFullClustering);
     clusterMetadataSignatureRef.current = buildClusterStateSignature(cache.clusters, metadata);
     setClusters(cache.clusters, metadata);

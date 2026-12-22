@@ -6,6 +6,7 @@ import {
   applyCacheTombstones,
   getCacheTombstonesPath,
   readCacheTombstonesFile,
+  readPreservedCacheTombstones,
   readRecordTombstoneCount,
 } from '../utils/cacheTombstones.mjs';
 
@@ -35,6 +36,16 @@ describe('cache tombstone sidecar', () => {
     await fs.writeFile(recordPath, typeof record === 'string' ? record : JSON.stringify(record));
     return recordPath;
   };
+
+  it('preserves legacy deletion IDs only when both manifest counts agree', async () => {
+    const cacheDir = await makeCacheDir();
+    const record = { chunkCount: 2, tombstoneCount: 1 };
+    await writeSidecar(cacheDir, ['synthetic-id'], 3);
+    await expect(readPreservedCacheTombstones(cacheDir, SAFE_CACHE_ID, record)).rejects.toThrow('deletion records');
+    expect(await readCacheTombstonesFile(cacheDir, SAFE_CACHE_ID)).toEqual({ chunkCount: 3, ids: ['synthetic-id'] });
+    await writeSidecar(cacheDir, ['synthetic-id'], 2);
+    await expect(readPreservedCacheTombstones(cacheDir, SAFE_CACHE_ID, record)).resolves.toEqual(['synthetic-id']);
+  });
 
   afterEach(async () => {
     await Promise.all(created.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));

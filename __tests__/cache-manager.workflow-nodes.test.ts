@@ -386,9 +386,13 @@ describe('cacheManager workflowNodes hydration', () => {
     expect(writeCacheChunk.mock.calls[0][0].chunkIndex).toBe(1);
     expect(writeCacheChunk.mock.calls[0][0].data[0].id).toBe('dir-1::b.png');
     expect(writeCacheChunk.mock.calls[0][0].data[0].metadataString).toBe('{"new":"b"}');
-    // The record is refreshed in place (no chunk swap => no sourceCacheId).
+    // Publish only the staged replacement and keep the untouched chunks.
     expect(finalizeCacheWrite).toHaveBeenCalledTimes(1);
-    expect(finalizeCacheWrite.mock.calls[0][0].sourceCacheId).toBeUndefined();
+    expect(finalizeCacheWrite.mock.calls[0][0]).toMatchObject({
+      sourceCacheId: writeCacheChunk.mock.calls[0][0].cacheId,
+      mergeChunks: true,
+    });
+    expect(writeCacheChunk.mock.calls[0][0].cacheId).toMatch(/^D:\/library-flat_stage-/);
     expect(finalizeCacheWrite.mock.calls[0][0].record.chunkCount).toBe(2);
     expect(finalizeCacheWrite.mock.calls[0][0].record.imageCount).toBe(2);
     // The fallback scan (no index yet) rebuilds and persists the id->chunk index.
@@ -995,7 +999,7 @@ describe('cacheManager workflowNodes hydration', () => {
     expect(writeCacheChunk).toHaveBeenCalled();
     for (const call of writeCacheChunk.mock.calls) {
       expect(call[0].cacheId).not.toBe(originalCacheId);
-      expect(call[0].cacheId).toMatch(/^D:\/library-flat-delta-/);
+      expect(call[0].cacheId).toMatch(/^D:\/library-flat_stage-/);
     }
     expect(finalizeCacheWrite).toHaveBeenCalledWith(expect.objectContaining({
       cacheId: originalCacheId,
@@ -1538,6 +1542,29 @@ describe('cacheManager workflowNodes hydration', () => {
       const finalized = api.finalizeCacheWrite.mock.calls[0][0];
       expect(finalized.tombstones.ids).toEqual(['dir-1::b.png', 'dir-1::a.png']);
       expect(finalized.record.imageCount).toBe(0);
+    });
+
+    it('preserves inline tombstones across successive deletions without a legacy sidecar', async () => {
+      const api = setupTwoChunkCache();
+      await cacheManager.removeCachedImages('D:/library', 'Library', ['dir-1::b.png'], [], false);
+
+      const first = api.finalizeCacheWrite.mock.calls[0][0];
+      api.getCacheSummary.mockResolvedValueOnce({
+        success: true,
+        data: {
+          ...first.record,
+          tombstoneCount: first.tombstones.ids.length,
+          tombstoneIds: first.tombstones.ids,
+        },
+      });
+
+      await cacheManager.removeCachedImages('D:/library', 'Library', ['dir-1::a.png'], [], false);
+
+      expect(api.readCacheTombstones).not.toHaveBeenCalled();
+      expect(api.getCacheChunk).not.toHaveBeenCalled();
+      const second = api.finalizeCacheWrite.mock.calls[1][0];
+      expect(second.tombstones.ids).toEqual(['dir-1::b.png', 'dir-1::a.png']);
+      expect(second.record.imageCount).toBe(0);
     });
 
     it('writes nothing when the id is already tombstoned', async () => {

@@ -60,12 +60,13 @@ import {
   normalizeComfyUIViewUrl,
 } from './utils/comfyUIViewSecurity.mjs';
 import { rewriteAvifMetadata, stripAvifMetadata } from './utils/avifMetadata.mjs';
-import { applyCacheTombstones, readCacheTombstonesFile } from './utils/cacheTombstones.mjs';
+import { registerLibraryUserData } from './electron/libraryUserData.mjs';
+import { cacheChunkName, createCacheManifest, inspectCacheChunks } from './electron/metadataCacheGeneration.mjs';
+import { readCacheTombstonesFile, readPreservedCacheTombstones } from './utils/cacheTombstones.mjs';
 import { buildImageMetaHubAvifExtension } from './utils/imageMetaHubAvifExtension.mjs';
 import { createLicenseManager } from './electron/licenseManager.mjs';
 import { licenseClientConfig } from './electron/licenseClientConfig.generated.mjs';
 import { resolveLicenseRuntimeConfig } from './electron/licenseRuntimeConfig.mjs';
-import { resetUserDataContents } from './electron/cacheReset.mjs';
 import { ProvenanceRepositoryLifecycle } from './electron/provenanceRepository.mjs';
 import { StableIdentityIndexer } from './electron/stableIdentityIndexer.mjs';
 import { StableIdentityFileOperationCoordinator } from './electron/stableIdentityFileOperationCoordinator.mjs';
@@ -3566,6 +3567,21 @@ async function createWindow(startupDirectory = null) {
 let exrRuntime;
 app.whenReady().then(async () => {
   appLanguage = normalizeLanguage((await readSettings()).language);
+  const closeLibraryUserData = registerLibraryUserData({
+    ipcMain,
+    userDataPath: app.getPath('userData'),
+    isAuthorized: sender => sender === mainWindow?.webContents,
+    getDetachedViewerImageId: sender => {
+      for (const [sessionId, viewerWindow] of detachedImageViewerWindows) {
+        if (!viewerWindow.isDestroyed() && sender === viewerWindow.webContents) {
+          return detachedImageViewerSnapshots.get(sessionId)?.image?.id;
+        }
+      }
+      return undefined;
+    },
+    usesAlternateAnnotationStorage: () => stableIdentityUserDataService?.getStatus().authority === 'sqlite',
+  });
+  app.once('will-quit', closeLibraryUserData);
   exrRuntime = registerExrIpc({ app, ipcMain, protocol, dialog, BrowserWindow, isPathAllowed: isReadPathAllowed, cacheRoot: getCacheRootPath, translate: (key) => formatMessage(appLanguage, key) });
   registerProcessDiagnostics();
   registerMediaProtocol();
@@ -5618,6 +5634,84 @@ function setupFileOperationHandlers() {
     return path.join(rootPath, `${safeCacheId}.json`);
   };
 
+  const readMetadataManifest = async (filePath, tolerateCorruption = false) => {
+    try {
+      return JSON.parse(await fs.readFile(filePath, 'utf8'));
+    } catch (error) {
+      if (error.code === 'ENOENT' || (tolerateCorruption && error instanceof SyntaxError)) return null;
+      throw error;
+    }
+  };
+  const cacheStorageId = (id) => id.replace(/[^a-zA-Z0-9-_]/g, '_');
+  const cacheChunkDirFor = (manifestPath) => path.join(path.dirname(manifestPath), 'json_cache');
+  const previousMetadataManifestPath = (cacheDir, id) => path.join(cacheDir, id + '_previous-manifest.json');
+
+  const pendingCachePublications = new Map();
+  const processStartedAt = Date.now();
+  const cacheCleanupChecked = new Set();
+
+  const pruneAbandonedMetadataStages = async (cacheDir, cacheId, manifest, previous) => {
+    const key = path.join(cacheDir, cacheId);
+    if (cacheCleanupChecked.has(key)) return;
+    cacheCleanupChecked.add(key);
+    const namesInUse = new Set([...(manifest.chunkFiles ?? []), ...(previous?.chunkFiles ?? [])]);
+    for (const name of await fs.readdir(cacheDir)) {
+      if (!name.startsWith(cacheId + '_stage-') || !name.endsWith('.json') || namesInUse.has(name)) continue;
+      const file = path.join(cacheDir, name);
+      const stats = await fs.stat(file).catch(() => null);
+      if (stats?.mtimeMs < processStartedAt) await unlinkCacheChunkWithRetry(file);
+    }
+  };
+
+  const writeMetadataManifest = async ({ cacheId, sourceCacheId, record, mergeChunks = false, tombstones, expectedManifestVersion }) => {
+    const mainCachePath = await getCacheFilePath(cacheId);
+    const cacheDir = cacheChunkDirFor(mainCachePath);
+    const safeCacheId = cacheStorageId(cacheId);
+    const previousPath = previousMetadataManifestPath(cacheDir, safeCacheId);
+    const previous = await readMetadataManifest(mainCachePath, true);
+    if (expectedManifestVersion !== undefined &&
+        expectedManifestVersion !== (previous?.manifestVersion ?? null)) {
+      throw new Error('The metadata cache changed during the update. Retry the operation.');
+    }
+    const tombstoneIds = tombstones === 'preserve'
+      ? await readPreservedCacheTombstones(cacheDir, safeCacheId, previous)
+      : tombstones?.ids ?? [];
+    if (!Array.isArray(tombstoneIds) ||
+        (tombstones === 'preserve' && (previous?.tombstoneCount ?? 0) !== tombstoneIds.length) ||
+        (tombstones && tombstones !== 'preserve' && tombstones.chunkCount !== record.chunkCount)) {
+      throw new Error('Metadata cache deletion records are unavailable');
+    }
+    const manifest = await createCacheManifest({
+      cacheDir,
+      cacheId: safeCacheId,
+      record: { ...record, cacheSchemaVersion: CACHE_SCHEMA_VERSION, manifestVersion: crypto.randomUUID() },
+      previous,
+      sourceCacheId: sourceCacheId ? cacheStorageId(sourceCacheId) : undefined,
+      mergeChunks,
+      tombstoneIds,
+    });
+    await fs.mkdir(cacheDir, { recursive: true });
+    if (previous && canReadMetadataCache(previous) &&
+        !(await inspectCacheChunks(cacheDir, safeCacheId, previous)).missing.length) {
+      await writeAtomicCacheChunk(previousPath, previous);
+    }
+    await writeAtomicCacheChunk(mainCachePath, manifest);
+    const backup = await readMetadataManifest(previousPath).catch(() => null);
+    void pruneAbandonedMetadataStages(cacheDir, safeCacheId, manifest, backup)
+      .catch(error => console.warn('Could not clean up unused metadata stages:', error));
+    return manifest;
+  };
+
+  const publishMetadataCache = (options) => {
+    const id = cacheStorageId(options.cacheId);
+    const previous = pendingCachePublications.get(id) ?? Promise.resolve();
+    const publication = previous.catch(() => {}).then(() => writeMetadataManifest(options));
+    pendingCachePublications.set(id, publication);
+    return publication.finally(() => {
+      if (pendingCachePublications.get(id) === publication) pendingCachePublications.delete(id);
+    });
+  };
+
   const assertWritableMetadataCache = async (cacheId) => {
     const filePath = await getCacheFilePath(cacheId);
     const text = await fs.readFile(filePath, 'utf8').catch(error => {
@@ -5652,45 +5746,37 @@ function setupFileOperationHandlers() {
     const start = Date.now();
     const filePath = await getCacheFilePath(cacheId);
     try {
-      const data = await fs.readFile(filePath, 'utf-8');
-      const parsed = JSON.parse(data);
-      if (!canReadMetadataCache(parsed)) return { success: true, data: null };
-      const chunkCount = parsed.chunkCount ?? 0;
-      let lastChunkBytes;
-      if (chunkCount > 0) {
-        const safeCacheId = cacheId.replace(/[^a-zA-Z0-9-_]/g, '_');
-        const rootPath = await getCacheRootPath();
-        const cacheDir = path.join(rootPath, 'json_cache');
-        const maxChunkBytes = 64 * 1024 * 1024;
-
-        for (let i = 0; i < chunkCount; i += 1) {
-          const chunkPath = path.join(cacheDir, `${safeCacheId}_${i}.json`);
-          const stats = await fs.stat(chunkPath).catch(error => {
-            if (error.code === 'ENOENT') return null;
-            throw error;
-          });
-
-          if (stats && stats.size > maxChunkBytes) {
-            console.warn(`⚠️ Cache chunk too large for ${cacheId}: chunk=${i}, bytes=${stats.size}. Invalidating cache to avoid renderer freeze.`);
-            logMainPerf('get-cache-summary:oversized-chunk', {
-              cacheId,
-              chunkIndex: i,
-              bytes: stats.size,
-              durationMs: elapsedMs(start),
-            });
-            return { success: true, data: null };
-          }
-          if (i === chunkCount - 1) lastChunkBytes = stats?.size;
+      const parsed = await readMetadataManifest(filePath, true);
+      if (parsed && !canReadMetadataCache(parsed)) return { success: true, data: null };
+      const safeCacheId = cacheStorageId(cacheId);
+      const cacheDir = cacheChunkDirFor(filePath);
+      const chunkCount = parsed?.chunkCount ?? 0;
+      const { missing: missingChunks, lastChunkBytes } = parsed
+        ? await inspectCacheChunks(cacheDir, safeCacheId, parsed)
+        : { missing: [0], lastChunkBytes: undefined };
+      if (missingChunks.length > 0) {
+        const backup = await readMetadataManifest(previousMetadataManifestPath(cacheDir, safeCacheId)).catch(() => null);
+        if (backup && canReadMetadataCache(backup)) {
+          const status = await inspectCacheChunks(cacheDir, safeCacheId, backup);
+          if (status.missing.length === 0) return {
+            success: true,
+            data: {
+              ...backup,
+              chunkFiles: Array.from({ length: backup.chunkCount ?? 0 }, (_, index) => cacheChunkName(safeCacheId, index, backup)),
+              lastChunkBytes: status.lastChunkBytes,
+              missingChunks,
+            },
+          };
         }
       }
+      if (!parsed) return { success: true, data: null };
       logMainPerf('get-cache-summary:hit', {
         cacheId,
         imageCount: parsed?.imageCount ?? 0,
         chunkCount,
-        mainRecordBytes: data.length,
         durationMs: elapsedMs(start),
       });
-      return { success: true, data: { ...parsed, lastChunkBytes } };
+      return { success: true, data: { ...parsed, lastChunkBytes, missingChunks } };
     } catch (error) {
       if (error.code === 'ENOENT') {
         logMainPerf('get-cache-summary:miss', {
@@ -5732,86 +5818,33 @@ function setupFileOperationHandlers() {
   });
 
   const CHUNK_SIZE = 1024; // Keep cache chunks small enough to parse without freezing the renderer
-  const escapeRegExp = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-  ipcMain.handle('cache-data', async (event, { cacheId, data }) => {
-    const start = Date.now();
-    await assertWritableMetadataCache(cacheId);
-    const safeCacheId = cacheId.replace(/[^a-zA-Z0-9-_]/g, '_');
-    const { metadata, ...cacheRecord } = data;
-    const rootPath = await getCacheRootPath();
-    const cacheDir = path.join(rootPath, 'json_cache');
-    await fs.mkdir(cacheDir, { recursive: true });
-
-    // Write chunk files
-    const chunkCount = Math.ceil(metadata.length / CHUNK_SIZE);
-    for (let i = 0; i < chunkCount; i++) {
-      const chunk = metadata.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
-      const chunkPath = path.join(cacheDir, `${safeCacheId}_${i}.json`);
-      await fs.writeFile(chunkPath, JSON.stringify(chunk));
-    }
-
-    // Write the structural manifest after the chunks
-    const mainCachePath = await getCacheFilePath(cacheId);
-
-    // Every entry was just rewritten from the caller's full list, so any
-    // pending tombstones are already reflected in it.
-    await applyCacheTombstones({ cacheDir, safeCacheId, recordPath: mainCachePath, tombstones: undefined });
-    cacheRecord.chunkCount = chunkCount;
-    cacheRecord.cacheSchemaVersion = CACHE_SCHEMA_VERSION;
-    cacheRecord.tombstoneCount = 0;
-    await writeAtomicCacheChunk(mainCachePath, cacheRecord);
-
-    logMainPerf('cache-data:complete', {
-      cacheId,
-      records: metadata.length,
-      chunkCount,
-      durationMs: elapsedMs(start),
-    });
-    return { success: true };
-  });
-
-  ipcMain.handle('prepare-cache-write', async (event, { cacheId }) => {
-    const start = Date.now();
+  ipcMain.handle('cache-data', async (_event, { cacheId, data }) => {
     try {
       await assertWritableMetadataCache(cacheId);
-      const safeCacheId = cacheId.replace(/[^a-zA-Z0-9-_]/g, '_');
-      const rootPath = await getCacheRootPath();
-      const cacheDir = path.join(rootPath, 'json_cache');
+      const { metadata, ...record } = data;
+      const cacheDir = cacheChunkDirFor(await getCacheFilePath(cacheId));
+      const sourceCacheId = cacheStorageId(cacheId) + '_stage-' + crypto.randomUUID();
       await fs.mkdir(cacheDir, { recursive: true });
-
-      try {
-        const files = await fs.readdir(cacheDir);
-        const chunkPattern = new RegExp(`^${escapeRegExp(safeCacheId)}_(\\d+)\\.json$`);
-        const matchingFiles = files.filter(file => chunkPattern.test(file));
-        await Promise.all(
-          matchingFiles
-            .map(file => fs.unlink(path.join(cacheDir, file)).catch(err => {
-              if (err.code !== 'ENOENT') throw err;
-            }))
-        );
-        logMainPerf('prepare-cache-write:cleanup', {
-          cacheId,
-          removedChunks: matchingFiles.length,
-          durationMs: elapsedMs(start),
-        });
-      } catch (error) {
-        if (error.code !== 'ENOENT') {
-          throw error;
-        }
+      const chunkCount = Math.ceil(metadata.length / CHUNK_SIZE);
+      for (let index = 0; index < chunkCount; index += 1) {
+        const chunkPath = path.join(cacheDir, cacheChunkName(sourceCacheId, index));
+        await writeAtomicCacheChunk(chunkPath, metadata.slice(index * CHUNK_SIZE, (index + 1) * CHUNK_SIZE));
       }
-
-      logMainPerf('prepare-cache-write:complete', {
-        cacheId,
-        durationMs: elapsedMs(start),
-      });
+      await publishMetadataCache({ cacheId, sourceCacheId, record: { ...record, chunkCount } });
       return { success: true };
     } catch (error) {
-      logMainPerf('prepare-cache-write:error', {
-        cacheId,
-        errorCode: error.code,
-        durationMs: elapsedMs(start),
-      });
+      return { success: false, error: error.message };
+    }
+  });
+
+  ipcMain.handle('prepare-cache-write', async (_event, { cacheId }) => {
+    try {
+      await assertWritableMetadataCache(cacheId);
+      const filePath = await getCacheFilePath(cacheId);
+      await fs.mkdir(cacheChunkDirFor(filePath), { recursive: true });
+      const manifest = await readMetadataManifest(filePath, true);
+      return { success: true, manifestVersion: manifest?.manifestVersion ?? null };
+    } catch (error) {
       return { success: false, error: error.message };
     }
   });
@@ -5833,7 +5866,7 @@ function setupFileOperationHandlers() {
       const rootPath = await getCacheRootPath();
       const cacheDir = path.join(rootPath, 'json_cache');
       await fs.mkdir(cacheDir, { recursive: true });
-      const chunkPath = path.join(cacheDir, `${safeCacheId}_${chunkIndex}.json`);
+      const chunkPath = path.join(cacheDir, cacheChunkName(safeCacheId, chunkIndex));
       const bytes = await writeAtomicCacheChunk(chunkPath, data);
       if (isSlowMainOp(start) || bytes > 8_000_000) {
         logMainPerf('write-cache-chunk:slow', {
@@ -5856,95 +5889,26 @@ function setupFileOperationHandlers() {
     }
   });
 
-  ipcMain.handle('finalize-cache-write', async (event, { cacheId, sourceCacheId, record, tombstones }) => {
-    const start = Date.now();
+  ipcMain.handle('finalize-cache-write', async (_event, options) => {
     try {
-      await assertWritableMetadataCache(cacheId);
-      const safeCacheId = cacheId.replace(/[^a-zA-Z0-9-_]/g, '_');
-      const safeSourceCacheId = sourceCacheId?.replace(/[^a-zA-Z0-9-_]/g, '_');
-      const rootPath = await getCacheRootPath();
-      const cacheDir = path.join(rootPath, 'json_cache');
-      if (safeSourceCacheId && safeSourceCacheId !== safeCacheId) {
-        await fs.mkdir(cacheDir, { recursive: true });
-
-        const files = await fs.readdir(cacheDir).catch(error => {
-          if (error.code === 'ENOENT') return [];
-          throw error;
-        });
-        const targetChunkPattern = new RegExp(`^${escapeRegExp(safeCacheId)}_(\\d+)\\.json$`);
-        const sourceChunkPattern = new RegExp(`^${escapeRegExp(safeSourceCacheId)}_(\\d+)\\.json$`);
-
-        let removedTargetChunks = 0;
-        for (const file of files) {
-          if (targetChunkPattern.test(file)) {
-            await unlinkCacheChunkWithRetry(path.join(cacheDir, file));
-            removedTargetChunks += 1;
-          }
-        }
-
-        let renamedChunks = 0;
-        for (const file of files) {
-          const match = file.match(sourceChunkPattern);
-          if (!match) {
-            continue;
-          }
-          await renameCacheChunkWithRetry(
-            path.join(cacheDir, file),
-            path.join(cacheDir, `${safeCacheId}_${match[1]}.json`)
-          );
-          renamedChunks += 1;
-        }
-        logMainPerf('finalize-cache-write:swap-chunks', {
-          cacheId,
-          sourceCacheId,
-          removedTargetChunks,
-          renamedChunks,
-          durationMs: elapsedMs(start),
-        });
-      }
-
-      const mainCachePath = await getCacheFilePath(cacheId);
-
-      // Sidecar first: if the process dies between the two writes the record
-      // still carries the old count, the mismatch invalidates the sidecar, and
-      // the cache is served whole rather than with images missing. A throw here
-      // aborts the whole finalize, leaving both files untouched.
-      const tombstoneCount = await applyCacheTombstones({
-        cacheDir,
-        safeCacheId,
-        recordPath: mainCachePath,
-        tombstones,
-      });
-
-      const recordWithVersion = { ...record, cacheSchemaVersion: CACHE_SCHEMA_VERSION, tombstoneCount };
-      await writeAtomicCacheChunk(mainCachePath, recordWithVersion);
-      logMainPerf('finalize-cache-write:complete', {
-        cacheId,
-        sourceCacheId: sourceCacheId ?? null,
-        imageCount: recordWithVersion.imageCount,
-        chunkCount: recordWithVersion.chunkCount,
-        tombstoneCount,
-        durationMs: elapsedMs(start),
-      });
-      return { success: true };
+      await assertWritableMetadataCache(options.cacheId);
+      const manifest = await publishMetadataCache(options);
+      return { success: true, manifestVersion: manifest.manifestVersion };
     } catch (error) {
-      logMainPerf('finalize-cache-write:error', {
-        cacheId,
-        sourceCacheId: sourceCacheId ?? null,
-        errorCode: error.code,
-        durationMs: elapsedMs(start),
-      });
       return { success: false, error: error.message };
     }
   });
 
-  ipcMain.handle('get-cache-chunk', async (event, { cacheId, chunkIndex }) => {
+  ipcMain.handle('get-cache-chunk', async (event, { cacheId, chunkIndex, chunkFile }) => {
     const start = Date.now();
     const safeCacheId = cacheId.replace(/[^a-zA-Z0-9-_]/g, '_');
     const rootPath = await getCacheRootPath();
     const cacheDir = path.join(rootPath, 'json_cache');
-    const chunkPath = path.join(cacheDir, `${safeCacheId}_${chunkIndex}.json`);
     try {
+      const manifest = typeof chunkFile === 'string'
+        ? { chunkFiles: { [chunkIndex]: chunkFile } }
+        : await readMetadataManifest(await getCacheFilePath(cacheId));
+      const chunkPath = path.join(cacheDir, cacheChunkName(safeCacheId, chunkIndex, manifest));
       const data = await fs.readFile(chunkPath, 'utf-8');
       const parsed = JSON.parse(data);
       if (isSlowMainOp(start) || data.length > 8_000_000) {
@@ -6009,6 +5973,10 @@ function setupFileOperationHandlers() {
       const safeCacheId = cacheId.replace(/[^a-zA-Z0-9-_]/g, '_');
       const rootPath = await getCacheRootPath();
       const cacheDir = path.join(rootPath, 'json_cache');
+      const manifest = await readMetadataManifest(await getCacheFilePath(cacheId));
+      if (Array.isArray(manifest?.tombstoneIds)) {
+        return { success: true, data: { chunkCount: manifest.chunkCount, ids: manifest.tombstoneIds } };
+      }
       return { success: true, data: await readCacheTombstonesFile(cacheDir, safeCacheId) };
     } catch (error) {
       return { success: false, error: error.message };
@@ -6630,10 +6598,8 @@ function setupFileOperationHandlers() {
     try {
       const rootPath = await getCacheRootPath();
       const cacheDir = path.join(rootPath, 'json_cache');
-      if (fs.existsSync(cacheDir)) {
-        await fs.promises.rm(cacheDir, { recursive: true, force: true });
-        await fs.promises.mkdir(cacheDir, { recursive: true });
-      }
+      await fs.rm(cacheDir, { recursive: true, force: true });
+      await fs.mkdir(cacheDir, { recursive: true });
       return { success: true };
     } catch (error) {
       return { success: false, error: error.message };
@@ -6656,7 +6622,7 @@ function setupFileOperationHandlers() {
     }
   });
 
-  ipcMain.handle('clear-library-cache', async () => {
+  const clearLibraryCache = async () => {
     try {
       await exrRuntime.clearPreviews();
       const rootPath = await getCacheRootPath();
@@ -6683,7 +6649,7 @@ function setupFileOperationHandlers() {
         const files = await fs.readdir(rootPath);
         const cacheRecordFiles = [];
         for (const file of files) {
-          if (!file.endsWith('.json') || ['settings.json', 'settings.json.bak', 'settings.json.tmp'].includes(file)) {
+          if (!/-(recursive|flat)\.json$/.test(file)) {
             continue;
           }
 
@@ -6693,10 +6659,10 @@ function setupFileOperationHandlers() {
             if (
               parsed &&
               typeof parsed === 'object' &&
-              (
-                typeof parsed.parserVersion === 'number' ||
-                (typeof parsed.schemaVersion === 'number' && typeof parsed.librarySignature === 'string')
-              )
+              typeof parsed.id === 'string' &&
+              typeof parsed.directoryPath === 'string' &&
+              typeof parsed.imageCount === 'number' &&
+              cacheStorageId(parsed.id) + '.json' === file
             ) {
               cacheRecordFiles.push(filePath);
             }
@@ -6720,7 +6686,9 @@ function setupFileOperationHandlers() {
     } catch (error) {
       return { success: false, error: error.message };
     }
-  });
+  };
+  ipcMain.handle('clear-library-cache', clearLibraryCache);
+  ipcMain.handle('delete-cache-folder', clearLibraryCache);
 
   ipcMain.handle('read-smart-library-cache', async (event, { cacheId, kind } = {}) => {
     try {
@@ -6762,30 +6730,6 @@ function setupFileOperationHandlers() {
   });
 
   // Delete all cache files and folders (but not userData itself, as app is using it)
-  ipcMain.handle('delete-cache-folder', async (event, options = {}) => {
-    try {
-      const userDataDir = app.getPath('userData');
-      if (options?.preserveLicense === true) {
-        // Commit the licensing-only settings before removing cache files, so an
-        // interrupted reset cannot delete trial history or a notice dismissal.
-        await queueSettingsUpdate((settings) => settings.license ? { license: settings.license } : {});
-        const preservedFileNames = new Set([
-          ...licenseManager.getPreservedStateFileNames(),
-          path.basename(settingsPath),
-          path.basename(settingsBackupPath),
-        ]);
-        await resetUserDataContents({ userDataDir, preservedFileNames });
-      } else {
-        await resetUserDataContents({ userDataDir });
-      }
-
-      return { success: true, needsRestart: true };
-    } catch (error) {
-      console.error('Error deleting cache folder:', error);
-      return { success: false, error: error.message, needsRestart: false };
-    }
-  });
-
   // Restart the application (used after cache reset)
   ipcMain.handle('restart-app', async () => {
     try {
@@ -7718,7 +7662,7 @@ function setupFileOperationHandlers() {
         });
       }
 
-      return { success: true, files: imageFiles };
+      return { success: true, files: imageFiles, scanComplete };
     } catch (error) {
       console.error('Error listing directory files:', error);
       logMainPerf('list-directory-files:error', {

@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 
+import { applyLibraryUserDataPatch } from '../electron/libraryUserDataPatch.mjs';
 import type { ImageAnnotations, ShadowMetadata, UserDataSemanticPatch } from '../types';
 import { openPreferencesDatabase, PREFERENCES_STORE_NAMES } from './preferencesDb';
 
@@ -119,36 +120,6 @@ export async function readAllLegacyUserDataSnapshots(): Promise<LegacyUserDataSn
   }
 }
 
-function applyPatch(
-  domain: LegacyUserDataDomain,
-  current: Record<string, unknown> | null,
-  patch: UserDataSemanticPatch,
-): Record<string, unknown> | null {
-  if (patch.deleteRecord) return null;
-  const timestamp = Number(patch.set?.updatedAt ?? patch.set?.addedAt ?? Date.now());
-  const next: Record<string, unknown> = current
-    ? structuredClone(current)
-    : domain === 'annotation'
-      ? { isFavorite: false, tags: [], addedAt: timestamp, updatedAt: timestamp, suppressedMetadataTags: [] }
-      : { updatedAt: timestamp };
-  for (const [key, value] of Object.entries(patch.set ?? {})) next[key] = structuredClone(value);
-  for (const key of patch.remove ?? []) delete next[key];
-  if (domain === 'annotation') {
-    const removed = new Set(patch.removeTags ?? []);
-    const tags = new Set((Array.isArray(next.tags) ? next.tags : []).filter((tag): tag is string => typeof tag === 'string' && !removed.has(tag)));
-    for (const tag of patch.addTags ?? []) tags.add(tag);
-    const unsuppressed = new Set(patch.unsuppressTags ?? []);
-    const suppressed = new Set((Array.isArray(next.suppressedMetadataTags) ? next.suppressedMetadataTags : [])
-      .filter((tag): tag is string => typeof tag === 'string' && !unsuppressed.has(tag)));
-    for (const tag of patch.suppressTags ?? []) suppressed.add(tag);
-    for (const tag of patch.importTags ?? []) {
-      if (!suppressed.has(tag)) tags.add(tag);
-    }
-    next.tags = [...tags];
-    next.suppressedMetadataTags = [...suppressed];
-  }
-  return next;
-}
 
 export async function readLegacyUserDataSnapshot(
   domain: LegacyUserDataDomain,
@@ -222,7 +193,7 @@ export async function commitLegacyUserDataPatch(
         : sourceValue
           ? stripRendererKeys(domain, sourceValue)
           : null;
-      const payload = applyPatch(domain, currentPayload, patch);
+      const payload = applyLibraryUserDataPatch(domain === 'annotation', currentPayload, patch) as Record<string, unknown> | null;
       const sourceVersion = mutationId ? Number(outboxValue?.sourceVersion ?? 0) + 1 : 0;
       result = {
         domain,

@@ -101,3 +101,14 @@ export const applyCacheTombstones = async ({
   );
   return ids.length;
 };
+
+export async function readPreservedCacheTombstones(cacheDir, safeCacheId, record) {
+  if (record?.tombstoneIds != null) return record.tombstoneIds;
+  if (!record?.tombstoneCount) return [];
+  const sidecar = await readCacheTombstonesFile(cacheDir, safeCacheId);
+  if (!sidecar || sidecar.chunkCount !== (record.chunkCount ?? 0) ||
+      sidecar.ids.length !== record.tombstoneCount) {
+    throw new Error('Metadata cache deletion records are unavailable');
+  }
+  return sidecar.ids;
+}

@@ -2,8 +2,9 @@ import { useTranslation } from './i18n/useTranslation';
 import { findRelatedImages, type RelatedImagesMode } from './utils/relatedImages';
 import { useBoardUIStore } from './store/useBoardUIStore';
 import { useLibraryCanvas } from './hooks/useLibraryCanvas';
-import React, { startTransition, useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, useDeferredValue } from 'react';
+import React, { startTransition, useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, useDeferredValue, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
+import { isSqliteLibraryMigrating, subscribeToSqliteLibraryMigration } from './services/sqliteLibraryUserData';
 import { useImageStore } from './store/useImageStore';
 import { useSettingsStore } from './store/useSettingsStore';
 import { resolveTheme } from './src/theme/themeRegistry';
@@ -318,6 +319,7 @@ export default function App() {
   const progress = useImageStore((state) => state.progress);
   const indexingState = useImageStore((state) => state.indexingState);
   const enrichmentProgress = useImageStore((state) => state.enrichmentProgress);
+  const backgroundIndexingPaused = useImageStore(state => state.backgroundIndexingPaused);
   const directoryProgress = useImageStore((state) => state.directoryProgress);
 
   // Status selectors
@@ -372,7 +374,8 @@ export default function App() {
   // Modal state selectors
   const isInlineComparisonOpen = useImageStore(selectInlineComparisonOpen);
   const isComparisonModalOpen = useImageStore((state) => state.isComparisonModalOpen);
-  const isAnnotationsLoaded = useImageStore((state) => state.isAnnotationsLoaded);
+  const migratingLibraryData = useSyncExternalStore(subscribeToSqliteLibraryMigration, isSqliteLibraryMigrating);
+  const userDataLoadFailed = useImageStore(state => state.userDataLoadFailed);
   const refreshingDirectories = useImageStore((state) => state.refreshingDirectories);
 
   // Action selectors
@@ -1055,10 +1058,8 @@ export default function App() {
 
   // Load annotations on app start
   useEffect(() => {
-    if (!isAnnotationsLoaded) {
-      loadAnnotations();
-    }
-  }, [loadAnnotations, isAnnotationsLoaded]);
+    void loadAnnotations();
+  }, [loadAnnotations]);
 
   useEffect(() => {
     loadCollections();
@@ -4384,6 +4385,33 @@ export default function App() {
           )}
           {safeDirectories.map(directory => {
             const progress = directoryProgress[directory.id];
+            if (progress?.phase) {
+              const phaseKey = {
+                'loading-cache': 'libraryFolders.loadingDirectoryCache',
+                checking: 'libraryFolders.checkingDirectory',
+                repairing: 'libraryFolders.repairingDirectory',
+                updating: 'libraryFolders.updatingDirectory',
+                saving: 'libraryFolders.savingDirectory',
+              } as const;
+              return (
+                <div key={directory.id} className="flex shrink-0 items-center justify-between gap-2 border-b border-blue-500/20 bg-blue-500/10 px-4 py-2 text-sm text-blue-300">
+                  <span role="status">
+                    {t(backgroundIndexingPaused && progress.phase !== 'loading-cache'
+                      ? 'libraryFolders.directoryPaused' : phaseKey[progress.phase], { name: directory.name })}
+                    {progress.total > 0 && <span> {progress.current.toLocaleString()} / {progress.total.toLocaleString()}</span>}
+                  </span>
+                  {progress.phase !== 'loading-cache' && progress.phase !== 'saving' && (
+                    <button
+                      type="button"
+                      className="ui-btn-secondary"
+                      onClick={() => useImageStore.setState({ backgroundIndexingPaused: !backgroundIndexingPaused })}
+                    >
+                      {t(backgroundIndexingPaused ? 'libraryFolders.resumeBackground' : 'libraryFolders.pauseBackground')}
+                    </button>
+                  )}
+                </div>
+              );
+            }
             if (progress?.source !== 'watcher') return null;
             return (
               <div key={directory.id} role="status" className="shrink-0 border-b border-blue-500/20 bg-blue-500/10 px-4 py-2 text-sm text-blue-300">
@@ -4393,6 +4421,26 @@ export default function App() {
               </div>
             );
           })}
+          {migratingLibraryData && (
+            <div role="status" className="shrink-0 border-b border-blue-500/20 bg-blue-500/10 px-4 py-2 text-sm text-blue-300">
+              {t('libraryFolders.migratingUserData')}
+            </div>
+          )}
+          {(userDataLoadFailed?.annotations || userDataLoadFailed?.collections) && (
+            <div role="alert" className="flex items-center justify-between gap-3 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-sm text-amber-200">
+              <span>{t('libraryFolders.userDataUnavailable')}</span>
+              <button
+                type="button"
+                className="ui-btn-secondary"
+                onClick={() => {
+                  if (userDataLoadFailed.annotations) void loadAnnotations();
+                  if (userDataLoadFailed.collections) void loadCollections();
+                }}
+              >
+                {t('libraryFolders.retryDataLoad')}
+              </button>
+            </div>
+          )}
           {error && (
             <div className="bg-red-900/50 text-red-300 p-3 rounded-lg my-4 flex items-center justify-between">
               <span>{error}</span>

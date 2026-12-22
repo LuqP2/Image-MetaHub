@@ -14,7 +14,7 @@ interface DirectoryListProps {
   onRemoveDirectory: (directoryId: string) => void;
   onUpdateDirectory: (directoryId: string, subPath?: string) => void;
   refreshingDirectories?: Set<string>;
-  directoryProgress?: Record<string, { current: number; total: number }>;
+  directoryProgress?: Record<string, { current: number; total: number; phase?: "loading-cache" | "checking" | "repairing" | "updating" | "saving" }>;
   onToggleFolderSelection?: (path: string, ctrlKey: boolean) => void;
   onClearFolderSelection?: () => void;
   isFolderSelected?: (path: string) => boolean;
@@ -1036,6 +1036,14 @@ export default function DirectoryList({
               const isRootSelected = isFolderSelected ? isFolderSelected(dir.path) : false;
               const progressEntry = directoryProgress?.[dir.id];
               const isScanning = !!progressEntry && progressEntry.total === 0;
+              const phase = progressEntry?.phase;
+              const phaseLabel = phase && t(({
+                'loading-cache': 'libraryFolders.loadingCacheShort',
+                checking: 'libraryFolders.checkingShort',
+                repairing: 'libraryFolders.repairingShort',
+                updating: 'libraryFolders.updatingShort',
+                saving: 'libraryFolders.savingShort',
+              } as const)[phase]);
               const progressPercent = progressEntry && progressEntry.total > 0
                 ? Math.max(0, Math.min(100, (progressEntry.current / progressEntry.total) * 100))
                 : 0;
@@ -1104,7 +1112,8 @@ export default function DirectoryList({
                           className="text-[10px] font-medium text-gray-300 tabular-nums"
                           title={isScanning ? t('libraryFolders.scanningFolder') : t('libraryFolders.loadProgress', { current: progressEntry.current, total: progressEntry.total })}
                         >
-                          {isScanning ? t('libraryFolders.scanning') : `${Math.round(progressPercent)}%`}
+                          {phaseLabel && <span className="mr-1">{phaseLabel}</span>}
+                          {isScanning ? (phaseLabel ? '' : t('libraryFolders.scanning')) : `${Math.round(progressPercent)}%`}
                         </span>
                       )}
                       <button

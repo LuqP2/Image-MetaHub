@@ -1,3 +1,4 @@
+import { discardClearedAutoTags, loadAutoTagGeneration } from './autoTagGeneration';
 import { readLosslessSeed } from '../utils/losslessSeed';
 import {
   type IndexedImage,
@@ -47,6 +48,7 @@ export interface CacheImageMetadata {
   clusterPosition?: number;
   autoTags?: string[];
   autoTagsGeneratedAt?: number;
+  autoTagsGeneration?: number;
 }
 
 // Main structure for the JSON cache file
@@ -58,6 +60,10 @@ export interface CacheEntry {
   imageCount: number;
   metadata: CacheImageMetadata[];
   chunkCount?: number;
+  chunkFiles?: string[];
+  missingChunks?: number[];
+  manifestVersion?: string;
+  tombstoneIds?: string[];
   cacheSchemaVersion?: number;
   parserVersion?: number; // Legacy fallback for records without an entry revision
   // Number of ids in the removed-ids sidecar. `imageCount` counts live entries,
@@ -70,6 +76,7 @@ export interface CacheDiff {
   deletedFileIds: string[];
   cachedImages: IndexedImage[];
   needsFullRefresh: boolean;
+  needsCacheRepair?: boolean;
 }
 
 // Entries-per-chunk is only an upper bound. Chunk files are read and rewritten
@@ -298,6 +305,7 @@ function toCacheMetadata(images: IndexedImage[]): CacheImageMetadata[] {
     clusterPosition: img.clusterPosition,
     autoTags: img.autoTags,
     autoTagsGeneratedAt: img.autoTagsGeneratedAt,
+    autoTagsGeneration: img.autoTagsGeneration,
   }));
 }
 
@@ -358,11 +366,16 @@ const sanitizeCacheMetadata = (
   return didChange ? sanitized : metadata;
 };
 
+const stagingCacheId = (cacheId: string) => `${cacheId}_stage-${crypto.randomUUID()}`;
+
 class IncrementalCacheWriter {
   private chunkIndex = 0;
   private totalImages = 0;
   private writeQueue: Promise<void> = Promise.resolve();
   private readonly cacheId: string;
+  private readonly outputCacheId: string;
+  private publishedRecord: Omit<CacheEntry, 'metadata'> | undefined;
+  private manifestVersion: string | null | undefined;
 
   constructor(
     private readonly directoryPath: string,
@@ -371,6 +384,7 @@ class IncrementalCacheWriter {
     private readonly chunkSize: number = DEFAULT_INCREMENTAL_CHUNK_SIZE
   ) {
     this.cacheId = `${directoryPath}-${scanSubfolders ? 'recursive' : 'flat'}`;
+    this.outputCacheId = stagingCacheId(this.cacheId);
   }
 
   get targetChunkSize(): number {
@@ -383,6 +397,7 @@ class IncrementalCacheWriter {
     if (result && !result.success) {
       throw new Error(result.error || 'Failed to prepare cache write');
     }
+    this.manifestVersion = result?.manifestVersion;
     logCachePerf('incremental-writer:initialize', {
       cacheId: this.cacheId,
       durationMs: toFixedMs(performance.now() - start),
@@ -403,7 +418,7 @@ class IncrementalCacheWriter {
       try {
         const writeStart = performance.now();
         const result = await window.electronAPI?.writeCacheChunk?.({
-          cacheId: this.cacheId,
+          cacheId: this.outputCacheId,
           chunkIndex: chunkNumber,
           data: preparedMetadata,
         });
@@ -427,7 +442,7 @@ class IncrementalCacheWriter {
           preparedMetadata = sanitizeCacheMetadata(metadata, { forceClone: true });
           const retryStart = performance.now();
           const retry = await window.electronAPI?.writeCacheChunk?.({
-            cacheId: this.cacheId,
+            cacheId: this.outputCacheId,
             chunkIndex: chunkNumber,
             data: preparedMetadata,
           });
@@ -459,16 +474,31 @@ class IncrementalCacheWriter {
 
     const preparedMetadata = sanitizeCacheMetadata(metadata);
     this.writeQueue = this.writeQueue.then(async () => {
+      const outputCacheId = this.publishedRecord ? stagingCacheId(this.cacheId) : this.outputCacheId;
+      const publishCheckpoint = async () => {
+        if (!this.publishedRecord) return;
+        const result = await window.electronAPI?.finalizeCacheWrite?.({
+          cacheId: this.cacheId,
+          sourceCacheId: outputCacheId,
+          mergeChunks: true,
+          expectedManifestVersion: this.manifestVersion,
+          record: this.publishedRecord,
+          tombstones: 'preserve',
+        });
+        if (result && !result.success) throw new Error(result.error || 'Failed to save the checkpoint');
+        this.manifestVersion = result?.manifestVersion;
+      };
       try {
         const writeStart = performance.now();
         const result = await window.electronAPI?.writeCacheChunk?.({
-          cacheId: this.cacheId,
+          cacheId: outputCacheId,
           chunkIndex,
           data: preparedMetadata,
         });
         if (result && !result.success) {
           throw new Error(result.error || 'Failed to rewrite cache chunk');
         }
+        await publishCheckpoint();
         const durationMs = performance.now() - writeStart;
         const estimatedBytes = estimateJsonBytes(preparedMetadata);
         if (isSlow(durationMs) || (estimatedBytes ?? 0) > 8_000_000) {
@@ -487,7 +517,7 @@ class IncrementalCacheWriter {
           metadata.splice(0, metadata.length, ...sanitized);
           const retryStart = performance.now();
           const retry = await window.electronAPI?.writeCacheChunk?.({
-            cacheId: this.cacheId,
+            cacheId: outputCacheId,
             chunkIndex,
             data: sanitized,
           });
@@ -495,6 +525,7 @@ class IncrementalCacheWriter {
             console.error('[Cache] Failed to rewrite cache chunk after sanitization:', retry.error);
             throw new Error(retry.error || 'Failed to rewrite cache chunk');
           }
+          await publishCheckpoint();
           logCachePerf('incremental-writer:overwrite-chunk-retry', {
             cacheId: this.cacheId,
             chunkIndex,
@@ -525,10 +556,17 @@ class IncrementalCacheWriter {
       cacheSchemaVersion: CACHE_SCHEMA_VERSION,
     } satisfies Omit<CacheEntry, 'metadata'>;
 
-    const result = await window.electronAPI?.finalizeCacheWrite?.({ cacheId: this.cacheId, record });
+    const result = await window.electronAPI?.finalizeCacheWrite?.({
+      cacheId: this.cacheId,
+      sourceCacheId: this.outputCacheId,
+      expectedManifestVersion: this.manifestVersion,
+      record,
+    });
     if (result && !result.success) {
       throw new Error(result.error || 'Failed to finalize cache write');
     }
+    this.publishedRecord = record;
+    this.manifestVersion = result?.manifestVersion;
     logCachePerf('incremental-writer:finalize', {
       cacheId: this.cacheId,
       imageCount: this.totalImages,
@@ -606,6 +644,7 @@ class CacheManager {
       return null;
     }
 
+    await loadAutoTagGeneration().catch(error => console.warn('Could not read auto-tag generation:', error));
     const tombstoned = await this.readValidCacheTombstones(cacheId, summary);
     const keepEntry = tombstoned
       ? (entry: CacheImageMetadata) => !tombstoned.has(entry.id)
@@ -621,7 +660,7 @@ class CacheManager {
       let chunkReadMs = 0;
       for (let i = 0; i < chunkCount; i++) {
         const chunkStart = performance.now();
-        const chunkResult = await window.electronAPI.getCacheChunk({ cacheId, chunkIndex: i });
+        const chunkResult = await window.electronAPI.getCacheChunk({ cacheId, chunkIndex: i, chunkFile: summary.chunkFiles?.[i] });
         chunkReadMs += performance.now() - chunkStart;
         if (chunkResult.success && Array.isArray(chunkResult.data)) {
           const entries = keepEntry ? chunkResult.data.filter(keepEntry) : chunkResult.data;
@@ -646,7 +685,7 @@ class CacheManager {
       directoryName: summary.directoryName,
       lastScan: summary.lastScan,
       imageCount: summary.imageCount,
-      metadata,
+      metadata: metadata.map(discardClearedAutoTags),
       chunkCount: summary.chunkCount,
       cacheSchemaVersion: summary.cacheSchemaVersion,
       parserVersion: summary.parserVersion,
@@ -664,7 +703,7 @@ class CacheManager {
   async getCacheSummary(
     directoryPath: string,
     scanSubfolders: boolean,
-  ): Promise<Pick<CacheEntry, 'id' | 'directoryPath' | 'directoryName' | 'lastScan' | 'imageCount' | 'chunkCount' | 'cacheSchemaVersion' | 'parserVersion' | 'tombstoneCount'> & { metadata?: CacheImageMetadata[] } | null> {
+  ): Promise<Pick<CacheEntry, 'id' | 'directoryPath' | 'directoryName' | 'lastScan' | 'imageCount' | 'chunkCount' | 'cacheSchemaVersion' | 'parserVersion' | 'tombstoneCount' | 'tombstoneIds' | 'missingChunks' | 'chunkFiles' | 'manifestVersion'> & { metadata?: CacheImageMetadata[] } | null> {
     if (!this.isElectron) return null;
 
     const cacheId = `${directoryPath}-${scanSubfolders ? 'recursive' : 'flat'}`;
@@ -707,6 +746,10 @@ class CacheManager {
       cacheSchemaVersion: summary.cacheSchemaVersion,
       parserVersion: summary.parserVersion,
       tombstoneCount: summary.tombstoneCount,
+      tombstoneIds: summary.tombstoneIds,
+      missingChunks: summary.missingChunks,
+      chunkFiles: summary.chunkFiles,
+      manifestVersion: summary.manifestVersion,
       metadata: Array.isArray(summary.metadata)
         ? compactCacheMetadataEntries(summary.metadata, summary.parserVersion)
         : undefined,
@@ -718,8 +761,8 @@ class CacheManager {
     directoryPath: string,
     scanSubfolders: boolean,
     onChunk: (chunk: CacheImageMetadata[]) => void | Promise<void>
-  ): Promise<void> {
-    if (!this.isElectron) return;
+  ): Promise<boolean> {
+    if (!this.isElectron) return false;
 
     const cacheId = `${directoryPath}-${scanSubfolders ? 'recursive' : 'flat'}`;
     const summaryFn = window.electronAPI.getCacheSummary ?? window.electronAPI.getCachedData;
@@ -734,13 +777,14 @@ class CacheManager {
         cacheId,
         durationMs: toFixedMs(performance.now() - start),
       });
-      return;
+      return false;
     }
 
+    await loadAutoTagGeneration().catch(error => console.warn('Could not read auto-tag generation:', error));
     const summary = result.data;
     if (!canReadMetadataCache(summary)) {
       console.warn('Unsupported metadata cache format', cacheId, summary.cacheSchemaVersion);
-      return;
+      return false;
     }
 
     const tombstoned = await this.readValidCacheTombstones(cacheId, summary);
@@ -750,33 +794,35 @@ class CacheManager {
 
     if (Array.isArray(summary.metadata) && summary.metadata.length > 0) {
       const entries = keepEntry ? summary.metadata.filter(keepEntry) : summary.metadata;
-      await onChunk(compactCacheMetadataEntries(entries, summary.parserVersion));
+      await onChunk(compactCacheMetadataEntries(entries, summary.parserVersion).map(discardClearedAutoTags));
       logCachePerf('iterate-cached-metadata:inline-complete', {
         cacheId,
         records: entries.length,
         durationMs: toFixedMs(performance.now() - start),
       });
-      return;
+      return true;
     }
 
     const chunkCount = summary.chunkCount ?? 0;
     let records = 0;
+    let complete = true;
     let chunkReadMs = 0;
     let callbackMs = 0;
     for (let i = 0; i < chunkCount; i++) {
       const chunkStart = performance.now();
-      const chunkResult = await window.electronAPI.getCacheChunk({ cacheId, chunkIndex: i });
+      const chunkResult = await window.electronAPI.getCacheChunk({ cacheId, chunkIndex: i, chunkFile: summary.chunkFiles?.[i] });
       chunkReadMs += performance.now() - chunkStart;
-      if (chunkResult.success && Array.isArray(chunkResult.data) && chunkResult.data.length > 0) {
+      if (chunkResult.success && Array.isArray(chunkResult.data)) {
         const entries = keepEntry ? chunkResult.data.filter(keepEntry) : chunkResult.data;
-        const compacted = compactCacheMetadataEntries(entries, summary.parserVersion);
+        const compacted = compactCacheMetadataEntries(entries, summary.parserVersion).map(discardClearedAutoTags);
         records += compacted.length;
         if (compacted.length > 0) {
           const callbackStart = performance.now();
           await onChunk(compacted);
           callbackMs += performance.now() - callbackStart;
         }
-      } else if (!chunkResult.success) {
+      } else {
+        complete = false;
         console.error(`Failed to load cache chunk ${i} for ${cacheId}:`, chunkResult.error);
       }
     }
@@ -789,6 +835,7 @@ class CacheManager {
       callbackMs: toFixedMs(callbackMs),
       durationMs: toFixedMs(performance.now() - start),
     });
+    return complete;
   }
 
 
@@ -906,7 +953,7 @@ class CacheManager {
       for (const image of images) merged.set(image.id, image);
       imagesToWrite = Array.from(merged.values());
     }
-    const outputCacheId = summary ? cacheId : `${cacheId}-append-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const outputCacheId = stagingCacheId(cacheId);
     const metadata = sanitizeCacheMetadata(toCacheMetadata(imagesToWrite), { forceClone: true })
       .map(compactCacheMetadataEntry);
     const chunks = chunkByBudget(metadata, chunkSize);
@@ -976,7 +1023,9 @@ class CacheManager {
 
     const finalizeResult = await window.electronAPI.finalizeCacheWrite({
       cacheId,
-      sourceCacheId: summary ? undefined : outputCacheId,
+      sourceCacheId: outputCacheId,
+      mergeChunks: Boolean(summary),
+      expectedManifestVersion: summary?.manifestVersion,
       record,
       // Carried forward with the new chunk count: none of the removed ids came
       // back (checked above) and no existing entry moved chunks.
@@ -1208,11 +1257,13 @@ class CacheManager {
     const chunkCount = summary.chunkCount ?? 0;
     const newLastScan = Date.now();
 
+    let outputCacheId = stagingCacheId(cacheId);
     const finalizePatch = async () => {
-      // sourceCacheId is omitted so the handler only rewrites the (small) record
-      // and leaves the untouched chunks in place.
       const finalizeResult = await window.electronAPI.finalizeCacheWrite({
         cacheId,
+        sourceCacheId: outputCacheId,
+        mergeChunks: true,
+        expectedManifestVersion: summary.manifestVersion,
         record: {
           id: summary.id,
           directoryPath,
@@ -1274,7 +1325,7 @@ class CacheManager {
             break;
           }
           if (!changed) continue;
-          const writeResult = await window.electronAPI.writeCacheChunk({ cacheId, chunkIndex: targetChunk, data: entries });
+          const writeResult = await window.electronAPI.writeCacheChunk({ cacheId: outputCacheId, chunkIndex: targetChunk, data: entries });
           if (!writeResult.success) {
             throw new Error(writeResult.error || `Failed to write cache chunk ${targetChunk}`);
           }
@@ -1302,6 +1353,7 @@ class CacheManager {
       }
     }
 
+    outputCacheId = stagingCacheId(cacheId);
     // --- Fallback: sequential scan (also (re)builds the id->chunk index) ---
     // Chunks are read one at a time and released each iteration, so peak memory
     // stays at ~one chunk even on large libraries. This pays the full read once;
@@ -1331,7 +1383,7 @@ class CacheManager {
       }
 
       if (chunkChanged) {
-        const writeResult = await window.electronAPI.writeCacheChunk({ cacheId, chunkIndex, data: entries });
+        const writeResult = await window.electronAPI.writeCacheChunk({ cacheId: outputCacheId, chunkIndex, data: entries });
         if (!writeResult.success) {
           throw new Error(writeResult.error || `Failed to write cache chunk ${chunkIndex}`);
         }
@@ -1407,10 +1459,11 @@ class CacheManager {
    */
   private async readValidCacheTombstones(
     cacheId: string,
-    record: { chunkCount?: number; tombstoneCount?: number }
+    record: { chunkCount?: number; tombstoneCount?: number; tombstoneIds?: string[] }
   ): Promise<Set<string> | null> {
     const expected = record.tombstoneCount ?? 0;
     if (expected <= 0) return null;
+    if (record.tombstoneIds?.length === expected) return new Set(record.tombstoneIds);
     if (!window.electronAPI?.readCacheTombstones) return null;
 
     try {
@@ -1589,6 +1642,7 @@ class CacheManager {
     const finalizeStart = performance.now();
     const finalizeResult = await window.electronAPI.finalizeCacheWrite({
       cacheId,
+      expectedManifestVersion: summary.manifestVersion,
       record: {
         id: summary.id,
         directoryPath,
@@ -1636,7 +1690,7 @@ class CacheManager {
 
     const cacheId = `${directoryPath}-${scanSubfolders ? 'recursive' : 'flat'}`;
     await this.runChunkedCacheDeltaLocked(cacheId, async () => {
-    const outputCacheId = `${cacheId}-delta-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const outputCacheId = stagingCacheId(cacheId);
     const start = performance.now();
     const summary = await this.getCacheSummary(directoryPath, scanSubfolders);
     if (!summary) {
@@ -1778,6 +1832,7 @@ class CacheManager {
     const finalizeResult = await window.electronAPI.finalizeCacheWrite({
       cacheId,
       sourceCacheId: outputCacheId,
+      expectedManifestVersion: summary.manifestVersion,
       record: {
         id: cacheId,
         directoryPath,
@@ -1973,7 +2028,7 @@ async replaceCachedImages(
     currentFiles: { name: string; lastModified: number; size?: number; type?: string; birthtimeMs?: number; contentModifiedMs?: number }[],
     scanSubfolders: boolean,
     scopePath?: string,
-    options: { includeCachedImages?: boolean } = {}
+    options: { includeCachedImages?: boolean; hydrated?: { version: string; images: IndexedImage[] } } = {}
   ): Promise<CacheDiff> {
     const start = performance.now();
     if (!this.isElectron) {
@@ -2013,7 +2068,8 @@ async replaceCachedImages(
       };
     }
 
-    const includeCachedImages = options.includeCachedImages ?? true;
+    let needsCacheRepair = Boolean(cachedSummary.missingChunks?.length);
+    const includeCachedImages = needsCacheRepair || (options.includeCachedImages ?? true);
     const newAndModifiedFiles: { name: string; lastModified: number; size?: number; type?: string; birthtimeMs?: number; contentModifiedMs?: number }[] = [];
     const cachedImages: IndexedImage[] = [];
     const deletedFileIds: string[] = [];
@@ -2032,7 +2088,7 @@ async replaceCachedImages(
     const iterateStart = performance.now();
     let cachedRecordsScanned = 0;
     let cachedChunksScanned = 0;
-    await this.iterateCachedMetadata(directoryPath, scanSubfolders, async (cachedChunk) => {
+    const compare = async (cachedChunk: ReadonlyArray<CacheImageMetadata | IndexedImage>) => {
       cachedChunksScanned += 1;
       cachedRecordsScanned += cachedChunk.length;
       for (const cachedFile of cachedChunk) {
@@ -2071,7 +2127,13 @@ async replaceCachedImages(
           });
         }
       }
-    });
+    };
+    if (options.hydrated && options.hydrated.version === cachedSummary.manifestVersion && !needsCacheRepair) {
+      await compare(options.hydrated.images);
+    } else {
+      const complete = await this.iterateCachedMetadata(directoryPath, scanSubfolders, compare);
+      needsCacheRepair ||= !complete;
+    }
     const iterateMs = performance.now() - iterateStart;
 
     const newFileScanStart = performance.now();
@@ -2114,7 +2176,8 @@ async replaceCachedImages(
       deletedFileIds,
       cachedImages,
       // If scoped, we NEVER need a full refresh, just an update
-      needsFullRefresh: false, 
+      needsFullRefresh: false,
+      needsCacheRepair,
     };
   }
 }

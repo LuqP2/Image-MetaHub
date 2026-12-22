@@ -51,10 +51,11 @@ const image = (id: string, autoTags: string[]): IndexedImage => ({
 describe('Auto-Tag regeneration', () => {
   afterEach(() => {
     useImageStore.getState().resetState();
+    MockAutoTagWorker.instance = undefined!;
     vi.unstubAllGlobals();
   });
 
-  it('clears one image and removes a specific auto-tag across the library without deleting manual tags', () => {
+  it('clears one image and removes a specific auto-tag across the library without deleting manual tags', async () => {
     useImageStore.setState({
       images: [
         image('one', ['rejected', 'one-only']),
@@ -75,7 +76,7 @@ describe('Auto-Tag regeneration', () => {
     expect(useImageStore.getState().selectedAutoTags).toEqual([]);
 
     useImageStore.getState().removeAutoTags();
-    expect(useImageStore.getState().availableAutoTags).toEqual([]);
+    await vi.waitFor(() => expect(useImageStore.getState().availableAutoTags).toEqual([]));
   });
 
   it('generates tags for one image without changing the other image or saving a partial library cache', async () => {
@@ -90,6 +91,7 @@ describe('Auto-Tag regeneration', () => {
     });
 
     const completion = useImageStore.getState().startAutoTaggingForImage('one');
+    await vi.waitFor(() => expect(MockAutoTagWorker.instance?.postMessage).toBeDefined());
     expect(MockAutoTagWorker.instance.postMessage).toHaveBeenCalledWith(expect.objectContaining({
       type: 'start',
       payload: expect.objectContaining({ targetImageId: 'one', images: expect.arrayContaining([
@@ -97,6 +99,7 @@ describe('Auto-Tag regeneration', () => {
         expect.objectContaining({ id: 'two' }),
       ]), excludeTags: ['old tag'] }),
     }));
+    await vi.waitFor(() => expect(MockAutoTagWorker.instance?.onmessage).toBeTypeOf('function'));
     MockAutoTagWorker.instance.complete({ one: [{ tag: 'pine forest' }] });
 
     await expect(completion).resolves.toBe(true);
@@ -119,6 +122,7 @@ describe('Auto-Tag regeneration', () => {
     });
 
     const completion = useImageStore.getState().startAutoTaggingForImage('one');
+    await vi.waitFor(() => expect(MockAutoTagWorker.instance?.onmessage).toBeTypeOf('function'));
     MockAutoTagWorker.instance.complete({ one: [{ tag: 'pine forest' }] });
     await expect(completion).resolves.toBe(true);
     await vi.waitFor(() => expect(cacheManager.patchCachedImages).toHaveBeenCalledWith(
@@ -164,6 +168,7 @@ describe('Auto-Tag regeneration', () => {
     });
 
     const completion = useImageStore.getState().startAutoTagging('D:/synthetic', false);
+    await vi.waitFor(() => expect(MockAutoTagWorker.instance?.onmessage).toBeTypeOf('function'));
     MockAutoTagWorker.instance.complete({
       one: [{ tag: 'pine forest' }],
       two: [{ tag: 'mountain trail' }],

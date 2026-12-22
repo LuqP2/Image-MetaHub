@@ -311,6 +311,11 @@ const ExploreWorkspace: React.FC<ExploreWorkspaceProps> = ({ onNavigateToLibrary
             </div>
           ))}
 
+        {exploreDimension === 'clusters' && clusterCacheLookup?.outdated && (
+          <div role="status" className="mx-4 my-2 text-sm text-amber-200">
+            {tr('explore.clustersOutdated')}
+          </div>
+        )}
         {exploreDimension === 'clusters' && isClustering && (
           <ProgressBar
             label={clusteringProgress?.message ?? tr('explore.clusteringProgress')}

@@ -2,7 +2,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useClusterCacheRestore } from '../hooks/useClusterCacheRestore';
 import { useImageStore } from '../store/useImageStore';
-import { buildClusterSourceSignature } from '../utils/smartLibraryClusterState';
+import { buildClusterSourceSignature, LIBRARY_CLUSTER_SNAPSHOT_KEY } from '../utils/smartLibraryClusterState';
 
 vi.mock('../hooks/useFeatureAccess', async (importOriginal) => ({
   ...await importOriginal<typeof import('../hooks/useFeatureAccess')>(),
@@ -38,7 +38,7 @@ describe('cluster cache restore during startup', () => {
     });
 
     renderHook(() => useClusterCacheRestore());
-    expect(loadClusterCache).toHaveBeenCalledWith('D:/synthetic-library', true);
+    expect(loadClusterCache).toHaveBeenCalledWith(LIBRARY_CLUSTER_SNAPSHOT_KEY, true);
 
     act(() => {
       useImageStore.setState({ images: [...original, image('new', 3)], isLoading: false, indexingState: 'completed' });

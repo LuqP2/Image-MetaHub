@@ -8,6 +8,7 @@
 
 import { ImageCluster, AutoTag, TFIDFModel } from '../types';
 import { PARSER_VERSION } from './cacheManager';
+import { loadAutoTagGeneration } from './autoTagGeneration';
 
 const AUTO_TAGGING_VERSION = 4;
 // Cluster output depends on the clustering algorithm, not metadata parser revisions.
@@ -41,6 +42,7 @@ export interface AutoTagCacheEntry {
   tfidfModel: TFIDFModelSerialized;     // Cached IDF scores (serialized)
   lastGenerated: number;                // Timestamp
   taggingVersion: number;               // Independent of metadata parser changes
+  generation?: number;
 }
 
 /**
@@ -281,6 +283,7 @@ export async function loadAutoTagCache(
       if (cache.taggingVersion !== AUTO_TAGGING_VERSION) {
         return null;
       }
+      if ((cache.generation ?? 0) < await loadAutoTagGeneration()) return null;
 
       return cache;
     }
@@ -301,7 +304,8 @@ export async function saveAutoTagCache(
   directoryPath: string,
   scanSubfolders: boolean,
   autoTags: Record<string, AutoTag[]>,
-  tfidfModel: TFIDFModel
+  tfidfModel: TFIDFModel,
+  generation = 0,
 ): Promise<void> {
   try {
     const idHash = generateDirectoryIdHash(directoryPath, scanSubfolders);
@@ -321,6 +325,7 @@ export async function saveAutoTagCache(
       tfidfModel: serializedModel,
       lastGenerated: Date.now(),
       taggingVersion: AUTO_TAGGING_VERSION,
+      generation,
     };
 
     if (typeof window !== 'undefined' && window.electronAPI) {

@@ -138,11 +138,11 @@ async function getDirectoryFiles(
     provenanceRootPath: string = directoryPath,
 ): Promise<DirectoryFileRecord[]> {
     if (getIsElectron()) {
-        const result = await (window as any).electronAPI.listDirectoryFiles({ dirPath: directoryPath, recursive, provenanceRootPath });
-        if (result.success && result.files) {
+        const result = await window.electronAPI.listDirectoryFiles({ dirPath: directoryPath, recursive, provenanceRootPath });
+        if (result.success && result.files && result.scanComplete !== false) {
             return result.files;
         }
-        return [];
+        throw new Error(result.error || "Couldn't list the directory.");
     } else {
         if (recursive) {
             return await getFilesRecursivelyWeb(directoryHandle);
@@ -616,6 +616,20 @@ export function useImageLoader() {
         }
     }, []);
 
+    const hydratedCacheVersions = useRef(new Map<string, string>());
+
+    const waitForBackgroundIndexing = useCallback(async () => {
+        if (!useImageStore.getState().backgroundIndexingPaused) return;
+        await new Promise<void>(resolve => {
+            const unsubscribe = useImageStore.subscribe(state => {
+                if (!state.backgroundIndexingPaused) {
+                    unsubscribe();
+                    resolve();
+                }
+            });
+        });
+    }, []);
+
     const reconcileCachedDirectory = useCallback(async (directory: Directory) => {
         if (!getIsElectron()) {
             return false;
@@ -629,81 +643,215 @@ export function useImageLoader() {
         const shouldScanSubfolders = useImageStore.getState().scanSubfolders;
         await cacheManager.init();
 
-        const listStart = performance.now();
-        const allCurrentFiles = await getDirectoryFiles(activeDirectory.handle, activeDirectory.path, shouldScanSubfolders, activeDirectory.path);
-        logIndexingPerf('startup-reconcile:list-files', {
-            directoryId: activeDirectory.id,
-            directoryName: activeDirectory.name,
-            scanSubfolders: shouldScanSubfolders,
-            files: allCurrentFiles.length,
-            durationMs: toFixedMs(performance.now() - listStart),
-        });
+        setDirectoryProgress(activeDirectory.id, { current: 0, total: 0, phase: 'checking' });
+        try {
+            await waitForBackgroundIndexing();
+            const listStart = performance.now();
+            const allCurrentFiles = await getDirectoryFiles(activeDirectory.handle, activeDirectory.path, shouldScanSubfolders, activeDirectory.path);
+            logIndexingPerf('startup-reconcile:list-files', {
+                directoryId: activeDirectory.id,
+                directoryName: activeDirectory.name,
+                scanSubfolders: shouldScanSubfolders,
+                files: allCurrentFiles.length,
+                durationMs: toFixedMs(performance.now() - listStart),
+            });
 
-        const statsMapStart = performance.now();
-        const fileStatsMap = new Map(
-            allCurrentFiles.map(file => [file.name, {
-                size: file.size,
-                type: file.type,
-                birthtimeMs: normalizeBirthtimeMs(file.birthtimeMs ?? file.lastModified),
-                contentModifiedMs: file.contentModifiedMs ?? file.lastModified,
-            }])
-        );
-        logIndexingPerf('startup-reconcile:build-stats-map', {
-            directoryId: activeDirectory.id,
-            files: allCurrentFiles.length,
-            durationMs: toFixedMs(performance.now() - statsMapStart),
-        });
+            const statsMapStart = performance.now();
+            const fileStatsMap = new Map(
+                allCurrentFiles.map(file => [file.name, {
+                    size: file.size,
+                    type: file.type,
+                    birthtimeMs: normalizeBirthtimeMs(file.birthtimeMs ?? file.lastModified),
+                    contentModifiedMs: file.contentModifiedMs ?? file.lastModified,
+                }])
+            );
+            logIndexingPerf('startup-reconcile:build-stats-map', {
+                directoryId: activeDirectory.id,
+                files: allCurrentFiles.length,
+                durationMs: toFixedMs(performance.now() - statsMapStart),
+            });
 
-        const preferLightweightReconcile = allCurrentFiles.length >= 10000;
-        const diffStart = performance.now();
-        const diff = await cacheManager.validateCacheAndGetDiff(
-            activeDirectory.path,
-            activeDirectory.name,
-            allCurrentFiles,
-            shouldScanSubfolders,
-            undefined,
-            { includeCachedImages: !preferLightweightReconcile },
-        );
-        logIndexingPerf('startup-reconcile:cache-diff', {
-            directoryId: activeDirectory.id,
-            currentFiles: allCurrentFiles.length,
-            cachedImages: diff.cachedImages.length,
-            newAndModifiedFiles: diff.newAndModifiedFiles.length,
-            deletedFileIds: diff.deletedFileIds.length,
-            needsFullRefresh: diff.needsFullRefresh,
-            lightweightCandidate: preferLightweightReconcile,
-            durationMs: toFixedMs(performance.now() - diffStart),
-        });
-        const useLightweightReconcile = preferLightweightReconcile && !diff.needsFullRefresh;
-
-        traceCacheDebug('loader:reconcileCachedDirectory:diff', () => ({
-            directoryId: activeDirectory.id,
-            details: {
+            const preferLightweightReconcile = allCurrentFiles.length >= 10000;
+            const diffStart = performance.now();
+            const version = hydratedCacheVersions.current.get(activeDirectory.id);
+            hydratedCacheVersions.current.delete(activeDirectory.id);
+            const diff = await cacheManager.validateCacheAndGetDiff(
+                activeDirectory.path,
+                activeDirectory.name,
+                allCurrentFiles,
+                shouldScanSubfolders,
+                undefined,
+                {
+                    includeCachedImages: true,
+                    hydrated: version ? {
+                        version,
+                        images: useImageStore.getState().images.filter(image => image.directoryId === activeDirectory.id),
+                    } : undefined,
+                },
+            );
+            logIndexingPerf('startup-reconcile:cache-diff', {
+                directoryId: activeDirectory.id,
+                currentFiles: allCurrentFiles.length,
+                cachedImages: diff.cachedImages.length,
                 newAndModifiedFiles: diff.newAndModifiedFiles.length,
                 deletedFileIds: diff.deletedFileIds.length,
-                currentFiles: allCurrentFiles.length,
                 needsFullRefresh: diff.needsFullRefresh,
-            },
-            snapshot: createCacheDebugSnapshot(useImageStore.getState()),
-        }));
-
-        if (diff.newAndModifiedFiles.length === 0 && diff.deletedFileIds.length === 0) {
-            return false;
-        }
-
-        const reportEnrichmentProgress = (progress: { processed: number; total: number } | null) => {
-            setEnrichmentProgress(progress);
-            setDirectoryProgress(activeDirectory.id, progress && {
-                current: progress.processed,
-                total: progress.total,
+                lightweightCandidate: preferLightweightReconcile,
+                durationMs: toFixedMs(performance.now() - diffStart),
             });
-        };
+            const useLightweightReconcile = preferLightweightReconcile && !diff.needsFullRefresh &&
+                !diff.needsCacheRepair && diff.newAndModifiedFiles.length < 1024;
 
-        if (useLightweightReconcile) {
-            console.warn(
-                `[startup-reconcile] Applying lightweight UI reconcile for ${activeDirectory.path}: ` +
-                `${diff.newAndModifiedFiles.length} changed/new, ${diff.deletedFileIds.length} deleted.`
-            );
+            traceCacheDebug('loader:reconcileCachedDirectory:diff', () => ({
+                directoryId: activeDirectory.id,
+                details: {
+                    newAndModifiedFiles: diff.newAndModifiedFiles.length,
+                    deletedFileIds: diff.deletedFileIds.length,
+                    currentFiles: allCurrentFiles.length,
+                    needsFullRefresh: diff.needsFullRefresh,
+                },
+                snapshot: createCacheDebugSnapshot(useImageStore.getState()),
+            }));
+
+            if (!diff.needsCacheRepair && diff.newAndModifiedFiles.length === 0 && diff.deletedFileIds.length === 0) {
+                return false;
+            }
+
+            const phase = diff.needsCacheRepair ? 'repairing' : 'updating';
+            setDirectoryProgress(activeDirectory.id, { current: 0, total: diff.newAndModifiedFiles.length, phase });
+            const reportEnrichmentProgress = (progress: { processed: number; total: number } | null) => {
+                setEnrichmentProgress(progress);
+                if (progress) {
+                    setDirectoryProgress(activeDirectory.id, {
+                        current: progress.processed,
+                        total: progress.total,
+                        phase: progress.processed >= progress.total ? 'saving' : phase,
+                    });
+                }
+            };
+
+            if (useLightweightReconcile) {
+                console.warn(
+                    `[startup-reconcile] Applying lightweight UI reconcile for ${activeDirectory.path}: ` +
+                    `${diff.newAndModifiedFiles.length} changed/new, ${diff.deletedFileIds.length} deleted.`
+                );
+                setDirectoryRefreshing(activeDirectory.id, true);
+
+                try {
+                    if (diff.deletedFileIds.length > 0) {
+                        removeImages(diff.deletedFileIds);
+                    }
+
+                    const changedIds = Array.from(new Set(
+                        diff.newAndModifiedFiles.map(file => `${activeDirectory.id}::${file.name}`)
+                    ));
+                    if (changedIds.length > 0) {
+                        removeImages(changedIds);
+                    }
+
+                    const sortedFilesWithStats = diff.newAndModifiedFiles.length > 0
+                        ? [...diff.newAndModifiedFiles]
+                            .sort((a, b) => b.lastModified - a.lastModified)
+                            .map(file => ({
+                                ...file,
+                                size: fileStatsMap.get(file.name)?.size ?? file.size,
+                                type: fileStatsMap.get(file.name)?.type ?? file.type,
+                                birthtimeMs: normalizeBirthtimeMs(fileStatsMap.get(file.name)?.birthtimeMs ?? file.birthtimeMs ?? file.lastModified),
+                                contentModifiedMs: fileStatsMap.get(file.name)?.contentModifiedMs ?? file.contentModifiedMs ?? file.lastModified,
+                            }))
+                        : [];
+
+                    const fileHandles = sortedFilesWithStats.length > 0
+                        ? await (() => {
+                            const handlesStart = performance.now();
+                            return getFileHandles(activeDirectory.handle, activeDirectory.path, sortedFilesWithStats)
+                                .then((handles) => {
+                                    logIndexingPerf('startup-reconcile:create-handles', {
+                                        directoryId: activeDirectory.id,
+                                        files: sortedFilesWithStats.length,
+                                        handles: handles.length,
+                                        mode: 'lightweight',
+                                        durationMs: toFixedMs(performance.now() - handlesStart),
+                                    });
+                                    return handles;
+                                });
+                        })()
+                        : [];
+                    const cacheUpserts: IndexedImage[] = [];
+
+                    const { phaseB } = await processFiles(
+                        fileHandles,
+                        () => {},
+                        (batch) => {
+                            addImages(batch);
+                        },
+                        activeDirectory.id,
+                        activeDirectory.name,
+                        shouldScanSubfolders,
+                        (deletedFileIds) => {
+                            if (deletedFileIds.length > 0) {
+                                removeImages(deletedFileIds);
+                            }
+                        },
+                        undefined,
+                        waitForBackgroundIndexing,
+                        {
+                            cacheWriter: null,
+                            concurrency: useSettingsStore.getState().indexingConcurrency ?? 4,
+                            fileStats: fileStatsMap,
+                            onEnrichmentProgress: reportEnrichmentProgress,
+                            onEnrichmentBatch: (batch) => {
+                                cacheUpserts.push(...batch);
+                                mergeImages(batch);
+                            },
+                            hydratePreloadedImages: false,
+                            provenanceIdentityForPath: (relativePath) => provenanceIdentityForPath(activeDirectory.id, relativePath),
+                        }
+                    );
+
+                    const phaseBStart = performance.now();
+                    await phaseB;
+                    logIndexingPerf('startup-reconcile:phase-b-complete', {
+                        directoryId: activeDirectory.id,
+                        mode: 'lightweight',
+                        cacheUpserts: cacheUpserts.length,
+                        durationMs: toFixedMs(performance.now() - phaseBStart),
+                    });
+                    setDirectoryProgress(activeDirectory.id, { current: 0, total: 0, phase: 'saving' });
+                    const deltaStart = performance.now();
+                    await cacheManager.applyChunkedCacheDelta(
+                        activeDirectory.path,
+                        activeDirectory.name,
+                        cacheUpserts,
+                        [...diff.deletedFileIds, ...changedIds],
+                        [],
+                        shouldScanSubfolders
+                    );
+                    logIndexingPerf('startup-reconcile:cache-delta', {
+                        directoryId: activeDirectory.id,
+                        mode: 'lightweight',
+                        upserts: cacheUpserts.length,
+                        removed: diff.deletedFileIds.length + changedIds.length,
+                        durationMs: toFixedMs(performance.now() - deltaStart),
+                    });
+                    await refreshLineageDirectorySignature(activeDirectory);
+                    scheduleLineageRebuild(800);
+                    traceCacheDebug('loader:reconcileCachedDirectory:lightweightComplete', () => ({
+                        directoryId: activeDirectory.id,
+                        snapshot: createCacheDebugSnapshot(useImageStore.getState()),
+                    }));
+                    return true;
+                } catch (reconcileError) {
+                    console.error(`[startup-reconcile] Lightweight reconcile failed for ${activeDirectory.path}:`, reconcileError);
+                    setError(folderText('libraryFolders.directoryCheckFailed', { name: activeDirectory.name }));
+                    return false;
+                } finally {
+                    setDirectoryRefreshing(activeDirectory.id, false);
+                    reportEnrichmentProgress(null);
+                    setProgress(null);
+                }
+            }
+
             setDirectoryRefreshing(activeDirectory.id, true);
 
             try {
@@ -718,6 +866,7 @@ export function useImageLoader() {
                     removeImages(changedIds);
                 }
 
+                const cacheWriter = await cacheManager.createIncrementalWriter(activeDirectory.path, activeDirectory.name, shouldScanSubfolders);
                 const sortedFilesWithStats = diff.newAndModifiedFiles.length > 0
                     ? [...diff.newAndModifiedFiles]
                         .sort((a, b) => b.lastModified - a.lastModified)
@@ -739,14 +888,13 @@ export function useImageLoader() {
                                     directoryId: activeDirectory.id,
                                     files: sortedFilesWithStats.length,
                                     handles: handles.length,
-                                    mode: 'lightweight',
+                                    mode: 'full',
                                     durationMs: toFixedMs(performance.now() - handlesStart),
                                 });
                                 return handles;
                             });
                     })()
                     : [];
-                const cacheUpserts: IndexedImage[] = [];
 
                 const { phaseB } = await processFiles(
                     fileHandles,
@@ -763,14 +911,22 @@ export function useImageLoader() {
                         }
                     },
                     undefined,
-                    waitWhilePaused,
+                    waitForBackgroundIndexing,
                     {
-                        cacheWriter: null,
+                        cacheWriter,
                         concurrency: useSettingsStore.getState().indexingConcurrency ?? 4,
+                        preloadedImages: diff.cachedImages.map(img => ({
+                            ...img,
+                            directoryId: activeDirectory.id,
+                            directoryName: activeDirectory.name,
+                            enrichmentState: img.enrichmentState ?? 'enriched',
+                            fileSize: img.fileSize ?? fileStatsMap.get(img.name)?.size,
+                            fileType: img.fileType ?? fileStatsMap.get(img.name)?.type,
+                            contentModifiedMs: img.contentModifiedMs ?? fileStatsMap.get(img.name)?.contentModifiedMs,
+                        })),
                         fileStats: fileStatsMap,
                         onEnrichmentProgress: reportEnrichmentProgress,
                         onEnrichmentBatch: (batch) => {
-                            cacheUpserts.push(...batch);
                             mergeImages(batch);
                         },
                         hydratePreloadedImages: false,
@@ -782,148 +938,33 @@ export function useImageLoader() {
                 await phaseB;
                 logIndexingPerf('startup-reconcile:phase-b-complete', {
                     directoryId: activeDirectory.id,
-                    mode: 'lightweight',
-                    cacheUpserts: cacheUpserts.length,
+                    mode: 'full',
                     durationMs: toFixedMs(performance.now() - phaseBStart),
-                });
-                const deltaStart = performance.now();
-                await cacheManager.applyChunkedCacheDelta(
-                    activeDirectory.path,
-                    activeDirectory.name,
-                    cacheUpserts,
-                    [...diff.deletedFileIds, ...changedIds],
-                    [],
-                    shouldScanSubfolders
-                );
-                logIndexingPerf('startup-reconcile:cache-delta', {
-                    directoryId: activeDirectory.id,
-                    mode: 'lightweight',
-                    upserts: cacheUpserts.length,
-                    removed: diff.deletedFileIds.length + changedIds.length,
-                    durationMs: toFixedMs(performance.now() - deltaStart),
                 });
                 await refreshLineageDirectorySignature(activeDirectory);
                 scheduleLineageRebuild(800);
-                traceCacheDebug('loader:reconcileCachedDirectory:lightweightComplete', () => ({
+                traceCacheDebug('loader:reconcileCachedDirectory:complete', () => ({
                     directoryId: activeDirectory.id,
                     snapshot: createCacheDebugSnapshot(useImageStore.getState()),
                 }));
                 return true;
             } catch (reconcileError) {
-                console.error(`[startup-reconcile] Lightweight reconcile failed for ${activeDirectory.path}:`, reconcileError);
+                console.error(`[startup-reconcile] Failed for ${activeDirectory.path}:`, reconcileError);
+                setError(folderText('libraryFolders.directoryCheckFailed', { name: activeDirectory.name }));
                 return false;
             } finally {
                 setDirectoryRefreshing(activeDirectory.id, false);
                 reportEnrichmentProgress(null);
                 setProgress(null);
             }
-        }
-
-        setDirectoryRefreshing(activeDirectory.id, true);
-
-        try {
-            if (diff.deletedFileIds.length > 0) {
-                removeImages(diff.deletedFileIds);
-            }
-
-            const changedIds = Array.from(new Set(
-                diff.newAndModifiedFiles.map(file => `${activeDirectory.id}::${file.name}`)
-            ));
-            if (changedIds.length > 0) {
-                removeImages(changedIds);
-            }
-
-            const cacheWriter = await cacheManager.createIncrementalWriter(activeDirectory.path, activeDirectory.name, shouldScanSubfolders);
-            const sortedFilesWithStats = diff.newAndModifiedFiles.length > 0
-                ? [...diff.newAndModifiedFiles]
-                    .sort((a, b) => b.lastModified - a.lastModified)
-                    .map(file => ({
-                        ...file,
-                        size: fileStatsMap.get(file.name)?.size ?? file.size,
-                        type: fileStatsMap.get(file.name)?.type ?? file.type,
-                        birthtimeMs: normalizeBirthtimeMs(fileStatsMap.get(file.name)?.birthtimeMs ?? file.birthtimeMs ?? file.lastModified),
-                        contentModifiedMs: fileStatsMap.get(file.name)?.contentModifiedMs ?? file.contentModifiedMs ?? file.lastModified,
-                    }))
-                : [];
-
-            const fileHandles = sortedFilesWithStats.length > 0
-                ? await (() => {
-                    const handlesStart = performance.now();
-                    return getFileHandles(activeDirectory.handle, activeDirectory.path, sortedFilesWithStats)
-                        .then((handles) => {
-                            logIndexingPerf('startup-reconcile:create-handles', {
-                                directoryId: activeDirectory.id,
-                                files: sortedFilesWithStats.length,
-                                handles: handles.length,
-                                mode: 'full',
-                                durationMs: toFixedMs(performance.now() - handlesStart),
-                            });
-                            return handles;
-                        });
-                })()
-                : [];
-
-            const { phaseB } = await processFiles(
-                fileHandles,
-                () => {},
-                (batch) => {
-                    addImages(batch);
-                },
-                activeDirectory.id,
-                activeDirectory.name,
-                shouldScanSubfolders,
-                (deletedFileIds) => {
-                    if (deletedFileIds.length > 0) {
-                        removeImages(deletedFileIds);
-                    }
-                },
-                undefined,
-                waitWhilePaused,
-                {
-                    cacheWriter,
-                    concurrency: useSettingsStore.getState().indexingConcurrency ?? 4,
-                    preloadedImages: diff.cachedImages.map(img => ({
-                        ...img,
-                        directoryId: activeDirectory.id,
-                        directoryName: activeDirectory.name,
-                        enrichmentState: img.enrichmentState ?? 'enriched',
-                        fileSize: img.fileSize ?? fileStatsMap.get(img.name)?.size,
-                        fileType: img.fileType ?? fileStatsMap.get(img.name)?.type,
-                        contentModifiedMs: img.contentModifiedMs ?? fileStatsMap.get(img.name)?.contentModifiedMs,
-                    })),
-                    fileStats: fileStatsMap,
-                    onEnrichmentProgress: reportEnrichmentProgress,
-                    onEnrichmentBatch: (batch) => {
-                        mergeImages(batch);
-                    },
-                    hydratePreloadedImages: false,
-                    provenanceIdentityForPath: (relativePath) => provenanceIdentityForPath(activeDirectory.id, relativePath),
-                }
-            );
-
-            const phaseBStart = performance.now();
-            await phaseB;
-            logIndexingPerf('startup-reconcile:phase-b-complete', {
-                directoryId: activeDirectory.id,
-                mode: 'full',
-                durationMs: toFixedMs(performance.now() - phaseBStart),
-            });
-            await refreshLineageDirectorySignature(activeDirectory);
-            scheduleLineageRebuild(800);
-            traceCacheDebug('loader:reconcileCachedDirectory:complete', () => ({
-                directoryId: activeDirectory.id,
-                snapshot: createCacheDebugSnapshot(useImageStore.getState()),
-            }));
-            return true;
-        } catch (reconcileError) {
-            console.error(`[startup-reconcile] Failed for ${activeDirectory.path}:`, reconcileError);
+        } catch (error) {
+            console.error('Could not verify directory:', error);
+            setError(folderText('libraryFolders.directoryCheckFailed', { name: activeDirectory.name }));
             return false;
         } finally {
-            setDirectoryRefreshing(activeDirectory.id, false);
-            reportEnrichmentProgress(null);
-            setProgress(null);
+            setDirectoryProgress(activeDirectory.id, null);
         }
-    }, [addImages, mergeImages, provenanceIdentityForPath, refreshLineageDirectorySignature, removeImages, scheduleLineageRebuild, setDirectoryProgress, setDirectoryRefreshing, setEnrichmentProgress, setProgress, waitWhilePaused]);
+    }, [addImages, mergeImages, provenanceIdentityForPath, refreshLineageDirectorySignature, removeImages, scheduleLineageRebuild, setDirectoryProgress, setDirectoryRefreshing, setEnrichmentProgress, setError, setProgress, waitForBackgroundIndexing]);
 
     const runIdleReconcileQueue = useCallback(async () => {
         if (idleReconcileRunningRef.current) {
@@ -1008,7 +1049,7 @@ export function useImageLoader() {
                 let totalMapImagesMs = 0;
                 let totalFlushMs = 0;
                 setProgress({ current: 0, total: cachedData.imageCount });
-                setDirectoryProgress(directory.id, { current: 0, total: cachedData.imageCount });
+                setDirectoryProgress(directory.id, { current: 0, total: cachedData.imageCount, phase: 'loading-cache' });
 
                 const flushHydratedImages = async () => {
                     if (hydratedImagesBuffer.length === 0) {
@@ -1036,7 +1077,7 @@ export function useImageLoader() {
                     totalFlushMs += performance.now() - flushStart;
                 };
 
-                await cacheManager.iterateCachedMetadata(directory.path, shouldScanSubfolders, async (metadataChunk) => {
+                const cacheReadComplete = await cacheManager.iterateCachedMetadata(directory.path, shouldScanSubfolders, async (metadataChunk) => {
                     if (!metadataChunk || metadataChunk.length === 0) {
                         return;
                     }
@@ -1086,7 +1127,7 @@ export function useImageLoader() {
                     totalLoaded += validImages.length;
                     totalFilteredOut += chunkImages.length - validImages.length;
                     setProgress({ current: Math.min(totalLoaded, cachedData.imageCount), total: cachedData.imageCount });
-                    setDirectoryProgress(directory.id, { current: Math.min(totalLoaded, cachedData.imageCount), total: cachedData.imageCount });
+                    setDirectoryProgress(directory.id, { current: Math.min(totalLoaded, cachedData.imageCount), total: cachedData.imageCount, phase: 'loading-cache' });
 
                     if (validImages.length > 0) {
                         hydratedImagesBuffer.push(...validImages);
@@ -1121,6 +1162,10 @@ export function useImageLoader() {
                     storeFlushMs: toFixedMs(totalFlushMs),
                     durationMs: toFixedMs(performance.now() - loadStart),
                 });
+                if (cacheReadComplete && cachedData.manifestVersion && totalLoaded === cachedData.imageCount && !cachedData.missingChunks?.length) {
+                    hydratedCacheVersions.current.set(directory.id, cachedData.manifestVersion);
+                }
+                return Boolean(!cacheReadComplete || cachedData.missingChunks?.length || totalLoaded < cachedData.imageCount);
             } else {
                 setLineageDirectorySignature(directory.id, null);
                 setDirectoryProgress(directory.id, null);
@@ -1134,7 +1179,7 @@ export function useImageLoader() {
             error(`Failed to load directory from cache ${directory.name}:`, err);
             setLineageDirectorySignature(directory.id, null);
             setDirectoryProgress(directory.id, null);
-            // Don't set global error for this, as it's a background process
+            return false;
         }
     }, [appendImagesRaw, replaceDirectoryImagesRaw, scheduleDirectoryThumbnailWarmup, setDirectoryProgress, setLineageDirectorySignature, setProgress]);
 
@@ -1806,17 +1851,17 @@ export function useImageLoader() {
                         return;
                     }
 
+                    const repairDirectories: Directory[] = [];
                     const hydrateInBackground = async () => {
                         // Update allowed paths BEFORE loading from cache to avoid security violations
                         const allPaths = useImageStore.getState().directories.map(d => d.path);
                         await window.electronAPI?.updateAllowedPaths(allPaths);
 
                         for (const dir of directoriesToLoad) {
-                            await loadDirectoryFromCache(dir);
+                            if (await loadDirectoryFromCache(dir)) repairDirectories.push(dir);
                             recomputeDerivedState();
                         }
 
-                        setSuccess(folderText('libraryFolders.restoredFromCache', { count: directoriesToLoad.length }));
                     };
 
                     await hydrateInBackground();
@@ -1855,11 +1900,13 @@ export function useImageLoader() {
                         return;
                     }
                     if (startupVerificationMode === 'strict') {
-                        for (const dir of verificationDirectories) {
-                            await reconcileCachedDirectory(dir);
-                        }
+                        void (async () => {
+                            for (const dir of verificationDirectories) await reconcileCachedDirectory(dir);
+                        })();
                     } else if (startupVerificationMode === 'idle') {
                         scheduleIdleReconcile(verificationDirectories);
+                    } else if (repairDirectories.length) {
+                        scheduleIdleReconcile(repairDirectories);
                     }
 
                     return;
@@ -1880,7 +1927,7 @@ export function useImageLoader() {
             setLineageRebuildSuspended(false);
             setLoading(false);
         }
-    }, [addDirectory, hydratePersistedLineageSnapshot, loadDirectoryFromCache, loadDirectory, reconcileCachedDirectory, recomputeDerivedState, scheduleIdleReconcile, scheduleLineageRebuild, setEnrichmentProgress, setLineageRebuildSuspended, setLoading, setError, setSuccess]);
+    }, [addDirectory, hydratePersistedLineageSnapshot, loadDirectoryFromCache, loadDirectory, reconcileCachedDirectory, recomputeDerivedState, scheduleIdleReconcile, scheduleLineageRebuild, setEnrichmentProgress, setLineageRebuildSuspended, setLoading, setError]);
 
     const handleRemoveDirectory = useCallback(async (directoryId: string) => {
         const { removeDirectory: removeDirectoryFromStore } = useImageStore.getState();

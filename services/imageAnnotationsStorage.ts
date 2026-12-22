@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 
 import type { ClusterPreference, ImageAnnotations, IndexedImage, ShadowMetadata, SmartCollection, TagInfo, UserDataSemanticPatch } from '../types';
+import { initializeSqliteLibrary, readSqliteLibraryRecords, sqliteLibraryBridge } from './sqliteLibraryUserData';
 import { commitLegacyUserDataPatch, type LegacyUserDataDomain } from './legacyUserDataMigrationSource';
 import {
   openPreferencesDatabase,
@@ -22,7 +23,13 @@ type ManualTagRecord = {
 const inMemoryAnnotations: Map<string, ImageAnnotations> = new Map();
 
 export async function patchLegacyUserData(domain: LegacyUserDataDomain, imageId: string, patch: UserDataSemanticPatch) {
-  const committed = await commitLegacyUserDataPatch(domain, imageId, patch);
+  const sqlite = sqliteLibraryBridge();
+  const result = sqlite
+    ? await sqlite({ action: 'patch', domain: domain === 'annotation' ? 'annotations' : 'shadows', id: imageId, patch })
+    : null;
+  const committed = result
+    ? { domain, legacyImageId: imageId, payload: result.payload ?? null, tombstone: result.payload == null, sourceVersion: 0, patch }
+    : await commitLegacyUserDataPatch(domain, imageId, patch);
   if (domain === 'annotation') {
     if (committed.payload) {
       inMemoryAnnotations.set(imageId, { ...committed.payload, imageId } as unknown as ImageAnnotations);
@@ -126,14 +133,12 @@ async function openDatabase(): Promise<IDBDatabase | null> {
  * Load all annotations from IndexedDB
  */
 export async function loadAllAnnotations(): Promise<Map<string, ImageAnnotations>> {
-  if (isPersistenceDisabled) {
-    return new Map(inMemoryAnnotations);
+  if (sqliteLibraryBridge()) {
+    const records = await readSqliteLibraryRecords<ImageAnnotations>('annotations');
+    return new Map(records.map(record => [record.imageId, record]));
   }
-
   const db = await openDatabase();
-  if (!db) {
-    return new Map(inMemoryAnnotations);
-  }
+  if (!db) throw new Error('Image annotation storage is unavailable.');
 
   try {
     return await new Promise((resolve, reject) => {
@@ -170,8 +175,7 @@ export async function loadAllAnnotations(): Promise<Map<string, ImageAnnotations
   } catch (error) {
     db.close();
     console.error('Failed to load image annotations from IndexedDB:', error);
-    disablePersistence(error);
-    return new Map(inMemoryAnnotations);
+    throw error;
   }
 }
 
@@ -179,6 +183,11 @@ export async function loadAllAnnotations(): Promise<Map<string, ImageAnnotations
  * Save a single annotation to IndexedDB
  */
 export async function saveAnnotation(annotation: ImageAnnotations): Promise<void> {
+  const sqlite = sqliteLibraryBridge();
+  if (sqlite) {
+    await sqlite({ action: 'put', domain: 'annotations', records: [annotation] });
+    return;
+  }
   if (isPersistenceDisabled) {
     throw new Error('Image annotation persistence is unavailable for this session.');
   }
@@ -229,6 +238,11 @@ export async function saveAnnotation(annotation: ImageAnnotations): Promise<void
  * Bulk delete multiple annotations in a single transaction
  */
 export async function bulkDeleteAnnotations(imageIds: string[]): Promise<void> {
+  const sqlite = sqliteLibraryBridge();
+  if (sqlite) {
+    await sqlite({ action: 'delete', domain: 'annotations', ids: imageIds });
+    return;
+  }
   if (imageIds.length === 0) {
     return;
   }
@@ -265,6 +279,11 @@ export async function bulkDeleteAnnotations(imageIds: string[]): Promise<void> {
 }
 
 export async function deleteAnnotation(imageId: string): Promise<void> {
+  const sqlite = sqliteLibraryBridge();
+  if (sqlite) {
+    await sqlite({ action: 'delete', domain: 'annotations', ids: [imageId] });
+    return;
+  }
   if (isPersistenceDisabled) {
     throw new Error('Image annotation persistence is unavailable for this session.');
   }
@@ -327,6 +346,11 @@ export async function bulkTransferImagePersistence(
   transfers: Array<{ sourceImageId: string; targetImageId: string }>,
   mode: 'copy' | 'move'
 ): Promise<void> {
+  const sqlite = sqliteLibraryBridge();
+  if (sqlite) {
+    await sqlite({ action: 'transfer', transfers, move: mode === 'move' });
+    return;
+  }
   if (transfers.length === 0) return;
 
   // We can just loop and get them sequentially for simplicity, or we could do a bulkGet.
@@ -382,6 +406,10 @@ export async function transferImagePersistence(
   targetImageId: string,
   mode: 'copy' | 'move',
 ): Promise<void> {
+  if (sqliteLibraryBridge()) {
+    await bulkTransferImagePersistence([{ sourceImageId, targetImageId }], mode);
+    return;
+  }
   if (!sourceImageId || !targetImageId || sourceImageId === targetImageId) {
     return;
   }
@@ -411,6 +439,11 @@ export async function transferImagePersistence(
  * Bulk save multiple annotations in a single transaction (for performance)
  */
 export async function bulkSaveAnnotations(annotations: ImageAnnotations[]): Promise<void> {
+  const sqlite = sqliteLibraryBridge();
+  if (sqlite) {
+    await sqlite({ action: 'put', domain: 'annotations', records: annotations });
+    return;
+  }
   if (isPersistenceDisabled) {
     throw new Error('Image annotation persistence is unavailable for this session.');
   }
@@ -462,6 +495,7 @@ export async function bulkSaveAnnotations(annotations: ImageAnnotations[]): Prom
  * Get a single annotation by imageId
  */
 export async function getAnnotation(imageId: string): Promise<ImageAnnotations | null> {
+  if (sqliteLibraryBridge()) return (await readSqliteLibraryRecords<ImageAnnotations>('annotations', [imageId]))[0] ?? null;
   // First check in-memory cache
   if (inMemoryAnnotations.has(imageId)) {
     return inMemoryAnnotations.get(imageId) || null;
@@ -514,6 +548,10 @@ export async function getAnnotation(imageId: string): Promise<ImageAnnotations |
  * Get all image IDs that are marked as favorites
  */
 export async function getFavoriteImageIds(): Promise<string[]> {
+  if (sqliteLibraryBridge()) {
+    const records = await readSqliteLibraryRecords<ImageAnnotations>('annotations');
+    return records.filter(record => record.isFavorite).map(record => record.imageId);
+  }
   if (isPersistenceDisabled) {
     return Array.from(inMemoryAnnotations.values())
       .filter(ann => ann.isFavorite)
@@ -559,6 +597,10 @@ export async function getFavoriteImageIds(): Promise<string[]> {
  * Get all image IDs that have a specific tag
  */
 export async function getImageIdsByTag(tag: string): Promise<string[]> {
+  if (sqliteLibraryBridge()) {
+    const records = await readSqliteLibraryRecords<ImageAnnotations>('annotations');
+    return records.filter(record => record.tags.includes(tag)).map(record => record.imageId);
+  }
   if (isPersistenceDisabled) {
     return Array.from(inMemoryAnnotations.values())
       .filter(ann => ann.tags.includes(tag))
@@ -601,21 +643,20 @@ export async function getImageIdsByTag(tag: string): Promise<string[]> {
 }
 
 export async function ensureManualTagExists(tagName: string): Promise<void> {
+  const sqlite = sqliteLibraryBridge();
+  if (sqlite) {
+    const name = normalizeManualTagName(tagName);
+    if (!name) return;
+    await sqlite({ action: 'put', domain: 'manualTags', records: [{ name, createdAt: Date.now(), updatedAt: Date.now() }] });
+    return;
+  }
   const normalizedTag = normalizeManualTagName(tagName);
   if (!normalizedTag) {
     return;
   }
 
-  inMemoryManualTags.add(normalizedTag);
-
-  if (isPersistenceDisabled) {
-    return;
-  }
-
   const db = await openDatabase();
-  if (!db) {
-    return;
-  }
+  if (!db) throw new Error('Manual tag storage is unavailable.');
 
   const timestamp = Date.now();
 
@@ -633,6 +674,7 @@ export async function ensureManualTagExists(tagName: string): Promise<void> {
     };
 
     transaction.oncomplete = () => {
+      inMemoryManualTags.add(normalizedTag);
       close();
       resolve();
     };
@@ -659,21 +701,19 @@ export async function ensureManualTagExists(tagName: string): Promise<void> {
     };
   }).catch((error) => {
     console.error('IndexedDB ensure manual tag error:', error);
-    disablePersistence(error);
+    throw error;
   });
 }
 
 export async function getAllManualTagNames(): Promise<string[]> {
-  if (isPersistenceDisabled) {
-    return Array.from(inMemoryManualTags).sort((a, b) => a.localeCompare(b));
+  if (sqliteLibraryBridge()) {
+    const records = await readSqliteLibraryRecords<ManualTagRecord>('manualTags');
+    return records.map(record => record.name).sort((left, right) => left.localeCompare(right));
   }
-
   const db = await openDatabase();
-  if (!db) {
-    return Array.from(inMemoryManualTags).sort((a, b) => a.localeCompare(b));
-  }
+  if (!db) throw new Error('Manual tag storage is unavailable.');
 
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const transaction = db.transaction(MANUAL_TAGS_STORE_NAME, 'readonly');
     const store = transaction.objectStore(MANUAL_TAGS_STORE_NAME);
     const request = store.getAllKeys();
@@ -705,12 +745,19 @@ export async function getAllManualTagNames(): Promise<string[]> {
 
     request.onerror = () => {
       console.error('Failed to load manual tags', request.error);
-      resolve(Array.from(inMemoryManualTags).sort((a, b) => a.localeCompare(b)));
+      reject(request.error);
     };
   });
 }
 
 export async function renameManualTag(sourceTag: string, targetTag: string): Promise<void> {
+  const sqlite = sqliteLibraryBridge();
+  if (sqlite) {
+    const id = normalizeManualTagName(sourceTag);
+    const targetId = normalizeManualTagName(targetTag);
+    if (id && targetId && id !== targetId) await sqlite({ action: 'rename', domain: 'manualTags', id, targetId });
+    return;
+  }
   const normalizedSource = normalizeManualTagName(sourceTag);
   const normalizedTarget = normalizeManualTagName(targetTag);
 
@@ -718,17 +765,8 @@ export async function renameManualTag(sourceTag: string, targetTag: string): Pro
     return;
   }
 
-  inMemoryManualTags.delete(normalizedSource);
-  inMemoryManualTags.add(normalizedTarget);
-
-  if (isPersistenceDisabled) {
-    return;
-  }
-
   const db = await openDatabase();
-  if (!db) {
-    return;
-  }
+  if (!db) throw new Error('Manual tag storage is unavailable.');
 
   const timestamp = Date.now();
 
@@ -747,6 +785,8 @@ export async function renameManualTag(sourceTag: string, targetTag: string): Pro
     };
 
     transaction.oncomplete = () => {
+      inMemoryManualTags.delete(normalizedSource);
+      inMemoryManualTags.add(normalizedTarget);
       close();
       resolve();
     };
@@ -800,26 +840,23 @@ export async function renameManualTag(sourceTag: string, targetTag: string): Pro
     };
   }).catch((error) => {
     console.error('IndexedDB rename manual tag error:', error);
-    disablePersistence(error);
+    throw error;
   });
 }
 
 export async function deleteManualTag(tagName: string): Promise<void> {
+  const sqlite = sqliteLibraryBridge();
+  if (sqlite) {
+    await sqlite({ action: 'delete', domain: 'manualTags', ids: [normalizeManualTagName(tagName)] });
+    return;
+  }
   const normalizedTag = normalizeManualTagName(tagName);
   if (!normalizedTag) {
     return;
   }
 
-  inMemoryManualTags.delete(normalizedTag);
-
-  if (isPersistenceDisabled) {
-    return;
-  }
-
   const db = await openDatabase();
-  if (!db) {
-    return;
-  }
+  if (!db) throw new Error('Manual tag storage is unavailable.');
 
   await new Promise<void>((resolve, reject) => {
     const transaction = db.transaction(MANUAL_TAGS_STORE_NAME, 'readwrite');
@@ -835,6 +872,7 @@ export async function deleteManualTag(tagName: string): Promise<void> {
     };
 
     transaction.oncomplete = () => {
+      inMemoryManualTags.delete(normalizedTag);
       close();
       resolve();
     };
@@ -854,7 +892,7 @@ export async function deleteManualTag(tagName: string): Promise<void> {
     };
   }).catch((error) => {
     console.error('IndexedDB delete manual tag error:', error);
-    disablePersistence(error);
+    throw error;
   });
 }
 
@@ -892,6 +930,12 @@ export async function getAllTags(): Promise<TagInfo[]> {
  * Clear all annotations (for testing/reset)
  */
 export async function clearAllAnnotations(): Promise<void> {
+  const sqlite = sqliteLibraryBridge();
+  if (sqlite) {
+    const records = await readSqliteLibraryRecords<ImageAnnotations>('annotations');
+    await sqlite({ action: 'delete', domain: 'annotations', ids: records.map(record => record.imageId) });
+    return;
+  }
   inMemoryAnnotations.clear();
 
   if (isPersistenceDisabled) {
@@ -937,6 +981,7 @@ export async function clearAllAnnotations(): Promise<void> {
  * Get cluster preference by ID
  */
 export async function getClusterPreference(clusterId: string): Promise<ClusterPreference | null> {
+  if (sqliteLibraryBridge()) return (await readSqliteLibraryRecords<ClusterPreference>('clusterPreferences', [clusterId]))[0] ?? null;
   const db = await openDatabase();
   if (!db) return null;
 
@@ -957,6 +1002,11 @@ export async function getClusterPreference(clusterId: string): Promise<ClusterPr
  * Save cluster preference
  */
 export async function saveClusterPreference(preference: ClusterPreference): Promise<void> {
+  const sqlite = sqliteLibraryBridge();
+  if (sqlite) {
+    await sqlite({ action: 'put', domain: 'clusterPreferences', records: [preference] });
+    return;
+  }
   const db = await openDatabase();
   if (!db) return;
 
@@ -979,6 +1029,11 @@ export async function saveClusterPreference(preference: ClusterPreference): Prom
  * Delete cluster preference
  */
 export async function deleteClusterPreference(clusterId: string): Promise<void> {
+  const sqlite = sqliteLibraryBridge();
+  if (sqlite) {
+    await sqlite({ action: 'delete', domain: 'clusterPreferences', ids: [clusterId] });
+    return;
+  }
   const db = await openDatabase();
   if (!db) return;
 
@@ -999,6 +1054,7 @@ export async function deleteClusterPreference(clusterId: string): Promise<void> 
  * Get all cluster preferences
  */
 export async function getAllClusterPreferences(): Promise<ClusterPreference[]> {
+  if (sqliteLibraryBridge()) return readSqliteLibraryRecords<ClusterPreference>('clusterPreferences');
   const db = await openDatabase();
   if (!db) return [];
 
@@ -1148,163 +1204,96 @@ export function resolveSmartCollectionImageCount(collection: SmartCollection, im
   return resolveSmartCollectionImageIds(collection, images).length;
 }
 
-/**
- * Get smart collection by ID
- */
 export async function getSmartCollection(id: string): Promise<SmartCollection | null> {
-  const db = await openDatabase();
-  if (!db) return null;
-
-  return new Promise((resolve) => {
-    const transaction = db.transaction([SMART_COLLECTIONS_STORE_NAME], 'readonly');
-    const store = transaction.objectStore(SMART_COLLECTIONS_STORE_NAME);
-    const request = store.get(id);
-
-    request.onsuccess = () => {
-      const result = request.result as SmartCollection | undefined;
-      resolve(result ? normalizeSmartCollection(result) : null);
-    };
-    request.onerror = () => {
-      console.error('Error getting smart collection:', request.error);
-      resolve(null);
-    };
-  });
+  return (await getAllSmartCollections()).find(collection => collection.id === id) ?? null;
 }
 
-/**
- * Save smart collection
- */
+type CollectionWrite = { action: 'put'; collections: SmartCollection[] } | { action: 'delete'; id: string };
+
+async function writeCollections(operation: CollectionWrite): Promise<void> {
+  const desktop = typeof window !== 'undefined' && window.electronAPI?.libraryCollections;
+  if (desktop) {
+    await desktop(operation);
+    return;
+  }
+  const db = await openDatabase();
+  if (!db) throw new Error('Collection storage is unavailable.');
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(SMART_COLLECTIONS_STORE_NAME, 'readwrite');
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error ?? new Error('Collection change was aborted.'));
+      tx.onerror = () => reject(tx.error ?? new Error('Collection change failed.'));
+      const store = tx.objectStore(SMART_COLLECTIONS_STORE_NAME);
+      if (operation.action === 'delete') {
+        store.delete(operation.id);
+      } else {
+        for (const collection of operation.collections) store.put(collection);
+      }
+    });
+  } finally {
+    db.close();
+  }
+}
+
 export async function saveSmartCollection(collection: SmartCollection): Promise<void> {
-  const db = await openDatabase();
-  if (!db) return;
-
-  const normalizedCollection = normalizeSmartCollection(
-    {
-      ...collection,
-      updatedAt: Date.now(),
-    },
-    collection.sortIndex,
-  );
-
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction([SMART_COLLECTIONS_STORE_NAME], 'readwrite');
-    const store = transaction.objectStore(SMART_COLLECTIONS_STORE_NAME);
-    const request = store.put(normalizedCollection);
-
-    request.onsuccess = () => resolve();
-    request.onerror = () => {
-      console.error('Error saving smart collection:', request.error);
-      reject(request.error);
-    };
-  });
+  await bulkSaveSmartCollections([collection]);
 }
 
-/**
- * Save multiple smart collections in a single transaction
- */
 export async function bulkSaveSmartCollections(collections: SmartCollection[]): Promise<void> {
-  const db = await openDatabase();
-  if (!db || collections.length === 0) return;
-
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction([SMART_COLLECTIONS_STORE_NAME], 'readwrite');
-    const store = transaction.objectStore(SMART_COLLECTIONS_STORE_NAME);
-
-    for (const collection of collections) {
-      const normalizedCollection = normalizeSmartCollection(
-        {
-          ...collection,
-          updatedAt: Date.now(),
-        },
-        collection.sortIndex,
-      );
-      store.put(normalizedCollection);
-    }
-
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => {
-      console.error('Error bulk saving smart collections:', transaction.error);
-      reject(transaction.error);
-    };
+  if (collections.length === 0) return;
+  const updatedAt = Date.now();
+  await writeCollections({
+    action: 'put',
+    collections: collections.map(collection => normalizeSmartCollection({ ...collection, updatedAt }, collection.sortIndex)),
   });
 }
 
-/**
- * Delete smart collection
- */
 export async function deleteSmartCollection(id: string): Promise<void> {
-  const db = await openDatabase();
-  if (!db) return;
-
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction([SMART_COLLECTIONS_STORE_NAME], 'readwrite');
-    const store = transaction.objectStore(SMART_COLLECTIONS_STORE_NAME);
-    const request = store.delete(id);
-
-    request.onsuccess = () => resolve();
-    request.onerror = () => {
-      console.error('Error deleting smart collection:', request.error);
-      reject(request.error);
-    };
-  });
+  await writeCollections({ action: 'delete', id });
 }
 
-/**
- * Get all smart collections
- */
+async function readLegacyCollections(): Promise<SmartCollection[]> {
+  const db = await openDatabase();
+  if (!db) throw new Error('Collection storage is unavailable.');
+  try {
+    return await new Promise<SmartCollection[]>((resolve, reject) => {
+      const tx = db.transaction(SMART_COLLECTIONS_STORE_NAME, 'readonly');
+      const request = tx.objectStore(SMART_COLLECTIONS_STORE_NAME).getAll();
+      tx.oncomplete = () => resolve(request.result as SmartCollection[]);
+      tx.onabort = () => reject(tx.error ?? new Error('Collection read was aborted.'));
+      tx.onerror = () => reject(tx.error ?? new Error('Collection read failed.'));
+    });
+  } finally {
+    db.close();
+  }
+}
+
 export async function getAllSmartCollections(): Promise<SmartCollection[]> {
-  const db = await openDatabase();
-  if (!db) return [];
+  const desktop = typeof window !== 'undefined' && window.electronAPI?.libraryCollections;
+  let records: SmartCollection[];
+  if (desktop) {
+    await initializeSqliteLibrary();
+    const status = await desktop({ action: 'status' });
+    if (!status.ready) {
+      // Read a complete committed legacy transaction before attempting cutover.
+      // The main process serializes imports and excludes ordinary writes until
+      // the data and completion marker have both committed.
+      await desktop({ action: 'migrate', collections: await readLegacyCollections() });
+    }
+    const result = await desktop({ action: 'list' });
+    if (!result.collections) throw new Error('Could not read collections.');
+    records = result.collections;
+  } else {
+    records = await readLegacyCollections();
+  }
 
-  return new Promise((resolve) => {
-    const transaction = db.transaction([SMART_COLLECTIONS_STORE_NAME], 'readonly');
-    const store = transaction.objectStore(SMART_COLLECTIONS_STORE_NAME);
-    const request = store.getAll();
-
-    request.onsuccess = () => {
-      const collections = ((request.result || []) as SmartCollection[])
-        .map((collection, index) => normalizeSmartCollection(collection, index))
-        .sort((a, b) => {
-          const sortDelta = a.sortIndex - b.sortIndex;
-          if (sortDelta !== 0) {
-            return sortDelta;
-          }
-          return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
-        });
-
-      resolve(collections);
-    };
-    request.onerror = () => {
-      console.error('Error getting all smart collections:', request.error);
-      resolve([]);
-    };
-  });
+  return records.map((collection, index) => normalizeSmartCollection(collection, index))
+    .sort((a, b) => a.sortIndex - b.sortIndex || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 }
 
-/**
- * Get smart collections by type
- */
 export async function getSmartCollectionsByType(type: SmartCollection['type']): Promise<SmartCollection[]> {
-  const db = await openDatabase();
-  if (!db) return [];
-
-  return new Promise((resolve) => {
-    const transaction = db.transaction([SMART_COLLECTIONS_STORE_NAME], 'readonly');
-    const store = transaction.objectStore(SMART_COLLECTIONS_STORE_NAME);
-    const index = store.index('type');
-    const request = index.getAll(type);
-
-    request.onsuccess = () =>
-      resolve(
-        ((request.result || []) as SmartCollection[]).map((collection, index) =>
-          normalizeSmartCollection(collection, index),
-        ),
-      );
-    request.onerror = () => {
-      console.error('Error getting smart collections by type:', request.error);
-      resolve([]);
-    };
-  });
+  return (await getAllSmartCollections()).filter(collection => collection.type === type);
 }
 
 export async function reorderSmartCollections(collections: SmartCollection[]): Promise<SmartCollection[]> {
@@ -1380,6 +1369,11 @@ export async function removeImagesFromSmartCollection(
 // ===== Shadow Metadata Functions =====
 
 export async function loadLegacyShadowNotes(): Promise<Map<string, { notes: string }>> {
+  if (sqliteLibraryBridge()) {
+    const records = await readSqliteLibraryRecords<ShadowMetadata>('shadows');
+    return new Map(records.filter(record => Boolean(record.notes))
+      .map(record => [record.imageId, { notes: record.notes! }]));
+  }
   const db = await openDatabase();
   if (!db || !db.objectStoreNames.contains(SHADOW_METADATA_STORE_NAME)) return new Map();
   return new Promise((resolve, reject) => {
@@ -1399,13 +1393,66 @@ export async function loadLegacyShadowNotes(): Promise<Map<string, { notes: stri
 /**
  * Get shadow metadata for an image
  */
+/** Read a batch with one connection and a consistent view of both stores. */
+export async function readLegacyImageData(imageIds: string[]): Promise<{
+  annotations: Map<string, ImageAnnotations>;
+  shadows: Map<string, ShadowMetadata>;
+}> {
+  if (sqliteLibraryBridge()) {
+    if (imageIds.length === 0) return { annotations: new Map(), shadows: new Map() };
+    const [annotations, shadows] = await Promise.all([
+      readSqliteLibraryRecords<ImageAnnotations>('annotations', imageIds),
+      readSqliteLibraryRecords<ShadowMetadata>('shadows', imageIds),
+    ]);
+    return {
+      annotations: new Map(annotations.map(record => [record.imageId, record])),
+      shadows: new Map(shadows.map(record => [record.imageId, record])),
+    };
+  }
+  const annotations = new Map<string, ImageAnnotations>();
+  const shadows = new Map<string, ShadowMetadata>();
+  if (imageIds.length === 0) return { annotations, shadows };
+  const db = await openDatabase();
+  if (!db) throw new Error('Image data storage is unavailable.');
+
+  try {
+    const batchSize = 512;
+    for (let offset = 0; offset < imageIds.length; offset += batchSize) {
+      const batch = imageIds.slice(offset, offset + batchSize);
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction([STORE_NAME, SHADOW_METADATA_STORE_NAME], 'readonly');
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error ?? new Error('Image data read was aborted.'));
+        tx.onerror = () => reject(tx.error ?? new Error('Image data read failed.'));
+        const annotationStore = tx.objectStore(STORE_NAME);
+        const shadowStore = tx.objectStore(SHADOW_METADATA_STORE_NAME);
+        for (const id of batch) {
+          const annotation = annotationStore.get(id);
+          annotation.onsuccess = () => {
+            if (annotation.result) annotations.set(id, annotation.result);
+          };
+          const shadow = shadowStore.get(id);
+          shadow.onsuccess = () => {
+            if (shadow.result) shadows.set(id, shadow.result);
+          };
+        }
+      });
+    }
+    return { annotations, shadows };
+  } finally {
+    db.close();
+  }
+}
+
 export async function getShadowMetadata(imageId: string): Promise<ShadowMetadata | null> {
+  if (sqliteLibraryBridge()) return (await readSqliteLibraryRecords<ShadowMetadata>('shadows', [imageId]))[0] ?? null;
   const db = await openDatabase();
   if (!db) return null;
 
   return new Promise((resolve) => {
     // Check if store exists first (safety check for old versions or partial migrations)
     if (!db.objectStoreNames.contains(SHADOW_METADATA_STORE_NAME)) {
+      db.close();
       resolve(null);
       return;
     }
@@ -1413,6 +1460,8 @@ export async function getShadowMetadata(imageId: string): Promise<ShadowMetadata
     const transaction = db.transaction([SHADOW_METADATA_STORE_NAME], 'readonly');
     const store = transaction.objectStore(SHADOW_METADATA_STORE_NAME);
     const request = store.get(imageId);
+    transaction.oncomplete = () => db.close();
+    transaction.onabort = () => db.close();
 
     request.onsuccess = () => resolve(request.result || null);
     request.onerror = () => {
@@ -1426,6 +1475,11 @@ export async function getShadowMetadata(imageId: string): Promise<ShadowMetadata
  * Save shadow metadata for an image
  */
 export async function saveShadowMetadata(metadata: ShadowMetadata): Promise<void> {
+  const sqlite = sqliteLibraryBridge();
+  if (sqlite) {
+    await sqlite({ action: 'put', domain: 'shadows', records: [{ ...metadata, updatedAt: metadata.updatedAt ?? Date.now() }] });
+    return;
+  }
   const db = await openDatabase();
   if (!db) return;
 
@@ -1452,6 +1506,11 @@ export async function saveShadowMetadata(metadata: ShadowMetadata): Promise<void
  * Save shadow metadata for multiple images in a single transaction.
  */
 export async function bulkSaveShadowMetadata(metadataRecords: ShadowMetadata[]): Promise<void> {
+  const sqlite = sqliteLibraryBridge();
+  if (sqlite) {
+    await sqlite({ action: 'put', domain: 'shadows', records: metadataRecords });
+    return;
+  }
   const db = await openDatabase();
   if (!db || metadataRecords.length === 0) return;
 
@@ -1488,6 +1547,11 @@ export async function bulkSaveShadowMetadata(metadataRecords: ShadowMetadata[]):
  * Delete shadow metadata for multiple images
  */
 export async function bulkDeleteShadowMetadata(imageIds: string[]): Promise<void> {
+  const sqlite = sqliteLibraryBridge();
+  if (sqlite) {
+    await sqlite({ action: 'delete', domain: 'shadows', ids: imageIds });
+    return;
+  }
   const db = await openDatabase();
   if (!db || imageIds.length === 0) return;
 
@@ -1515,6 +1579,11 @@ export async function bulkDeleteShadowMetadata(imageIds: string[]): Promise<void
 }
 
 export async function deleteShadowMetadata(imageId: string): Promise<void> {
+  const sqlite = sqliteLibraryBridge();
+  if (sqlite) {
+    await sqlite({ action: 'delete', domain: 'shadows', ids: [imageId] });
+    return;
+  }
   const db = await openDatabase();
   if (!db) return;
 

@@ -2440,6 +2440,7 @@ function mapIndexedImageToCache(image: IndexedImage): CacheImageMetadata {
     clusterPosition: image.clusterPosition,
     autoTags: image.autoTags,
     autoTagsGeneratedAt: image.autoTagsGeneratedAt,
+    autoTagsGeneration: image.autoTagsGeneration,
   };
 }
 
@@ -2932,7 +2933,7 @@ export async function processFiles(
   await flushChunk(true);
   await pushUiBatch(true);
 
-  if (cacheWriter) {
+  if (cacheWriter && !abortSignal?.aborted) {
     const finalizeStart = performance.now();
     await cacheWriter.finalize();
     const finalizeDuration = performance.now() - finalizeStart;
