@@ -431,7 +431,7 @@
   "settings.library.showLibraryBackups": "Show backups",
   "settings.library.noLibraryBackups": "No complete backups are available.",
   "settings.library.restoreLibraryBackup": "Restore backup",
-  "settings.library.restoreLibraryConfirm": "Replace library data with this backup? A safety copy of your current data will be saved before the app reloads.",
+  "settings.library.restoreLibraryConfirm": "Replace library data with this backup? The app preserves your current database if it is still present.",
   "libraryFolders.userDataUnavailable": "Couldn't load your favorites, tags or collections.",
   "libraryFolders.retryDataLoad": "Retry",
   "libraryFolders.directoryPaused": "{name} verification paused.",

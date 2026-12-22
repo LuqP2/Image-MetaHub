@@ -94,6 +94,34 @@ describe('isolated SQLite library storage', () => {
     expect(restarted('library-collections', { action: 'list' })).toEqual({ collections: [collection] });
   });
 
+  it.each(['missing', 'corrupt'])('lists and restores backups with a %s database', async condition => {
+    const ipc = open();
+    ipc('library-personal-records', {
+      action: 'migrate',
+      snapshot: { annotations: [], shadows: [], manualTags: [], clusterPreferences: [], automationRules: [] },
+    });
+    const collection = { id: 'fixture', name: 'Fixture', imageIds: ['offline-file'] };
+    ipc('library-collections', { action: 'migrate', collections: [collection] });
+    const snapshot = ipc('library-user-data-backup', { action: 'create' }) as { id: string };
+    close?.();
+    const directory = path.join(profile, 'provenance');
+    const active = path.join(directory, 'library-user-data.sqlite');
+    if (condition === 'missing') await fs.unlink(active);
+    else await fs.writeFile(active, 'synthetic corruption');
+
+    const restarted = open();
+    expect(restarted('library-user-data-backup', { action: 'list' })).toMatchObject({
+      snapshots: expect.arrayContaining([expect.objectContaining({ id: snapshot.id })]),
+    });
+    expect(() => restarted('library-user-data-backup', { action: 'create' })).toThrow();
+    restarted('library-user-data-backup', { action: 'restore', id: snapshot.id });
+    expect(restarted('library-collections', { action: 'list' })).toEqual({ collections: [collection] });
+    if (condition === 'corrupt') {
+      const [preserved] = (await fs.readdir(directory)).filter(name => name.endsWith('.unreadable.sqlite'));
+      expect(await fs.readFile(path.join(directory, preserved), 'utf8')).toBe('synthetic corruption');
+    }
+  });
+
   it('imports and reads a batch from 50,000 synthetic records', () => {
     const ipc = open();
     const annotations = Array.from({ length: 50_000 }, (_, index) => ({

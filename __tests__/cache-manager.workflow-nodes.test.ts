@@ -386,9 +386,13 @@ describe('cacheManager workflowNodes hydration', () => {
     expect(writeCacheChunk.mock.calls[0][0].chunkIndex).toBe(1);
     expect(writeCacheChunk.mock.calls[0][0].data[0].id).toBe('dir-1::b.png');
     expect(writeCacheChunk.mock.calls[0][0].data[0].metadataString).toBe('{"new":"b"}');
-    // The record is refreshed in place (no chunk swap => no sourceCacheId).
+    // Publish only the staged replacement and keep the untouched chunks.
     expect(finalizeCacheWrite).toHaveBeenCalledTimes(1);
-    expect(finalizeCacheWrite.mock.calls[0][0].sourceCacheId).toBeUndefined();
+    expect(finalizeCacheWrite.mock.calls[0][0]).toMatchObject({
+      sourceCacheId: writeCacheChunk.mock.calls[0][0].cacheId,
+      mergeChunks: true,
+    });
+    expect(writeCacheChunk.mock.calls[0][0].cacheId).toMatch(/^D:\/library-flat_stage-/);
     expect(finalizeCacheWrite.mock.calls[0][0].record.chunkCount).toBe(2);
     expect(finalizeCacheWrite.mock.calls[0][0].record.imageCount).toBe(2);
     // The fallback scan (no index yet) rebuilds and persists the id->chunk index.
@@ -995,7 +999,7 @@ describe('cacheManager workflowNodes hydration', () => {
     expect(writeCacheChunk).toHaveBeenCalled();
     for (const call of writeCacheChunk.mock.calls) {
       expect(call[0].cacheId).not.toBe(originalCacheId);
-      expect(call[0].cacheId).toMatch(/^D:\/library-flat-delta-/);
+      expect(call[0].cacheId).toMatch(/^D:\/library-flat_stage-/);
     }
     expect(finalizeCacheWrite).toHaveBeenCalledWith(expect.objectContaining({
       cacheId: originalCacheId,

@@ -309,11 +309,13 @@ export function registerLibraryUserData({ ipcMain, userDataPath, isAuthorized, u
     if (usesAlternateAnnotationStorage()) {
       throw new Error('This profile uses the experimental provenance annotation database. Library snapshots do not cover that database.');
     }
-    const db = open();
     const countImports = database =>
       database.prepare("SELECT count(*) AS count FROM imports WHERE domain IN ('personal_records', 'collections')").get().count;
-    if (countImports(db) !== 2) throw new Error('Wait for the library data migration to finish.');
-    if (request?.action === 'create') return { id: backup(db) };
+    if (request?.action === 'create') {
+      const db = open();
+      if (countImports(db) !== 2) throw new Error('Wait for the library data migration to finish.');
+      return { id: backup(db) };
+    }
     const validName = name => typeof name === 'string' && /^\d{4}-\d{2}-\d{2}-(?:auto-)?[a-f0-9-]{36}\.sqlite$/.test(name);
     if (request?.action === 'list') {
       const candidates = fs.existsSync(backupDirectory) ? fs.readdirSync(backupDirectory) : [];
@@ -343,18 +345,61 @@ export function registerLibraryUserData({ ipcMain, userDataPath, isAuthorized, u
       }
       const collections = snapshot.prepare('SELECT id, payload FROM collections').all();
       const records = snapshot.prepare('SELECT domain, id, payload FROM personal_records').all();
-      const safetyCopy = backup(db);
-      db.exec('BEGIN IMMEDIATE');
-      try {
-        db.exec('DELETE FROM collections; DELETE FROM personal_records');
-        const collectionInsert = db.prepare('INSERT INTO collections (id, payload) VALUES (?, ?)');
-        for (const row of collections) collectionInsert.run(row.id, row.payload);
-        const recordInsert = db.prepare('INSERT INTO personal_records (domain, id, payload) VALUES (?, ?, ?)');
-        for (const row of records) recordInsert.run(row.domain, row.id, row.payload);
-        db.exec('COMMIT');
-      } catch (error) {
-        db.exec('ROLLBACK');
-        throw error;
+      let db;
+      if (fs.existsSync(databasePath)) {
+        try {
+          const active = open();
+          if (active.prepare('PRAGMA integrity_check').get().integrity_check === 'ok') {
+            if (countImports(active) !== 2) throw new Error('Wait for the library data migration to finish.');
+            db = active;
+          }
+        } catch (error) {
+          // Only corruption permits replacement. A locked or inaccessible
+          // database could still be healthy and in use.
+          const sqliteCode = error?.errcode & 0xff;
+          if (sqliteCode !== 11 && sqliteCode !== 26) throw error;
+        }
+      }
+      let safetyCopy;
+      if (db) {
+        safetyCopy = backup(db);
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          db.exec('DELETE FROM collections; DELETE FROM personal_records');
+          const collectionInsert = db.prepare('INSERT INTO collections (id, payload) VALUES (?, ?)');
+          for (const row of collections) collectionInsert.run(row.id, row.payload);
+          const recordInsert = db.prepare('INSERT INTO personal_records (domain, id, payload) VALUES (?, ?, ?)');
+          for (const row of records) recordInsert.run(row.domain, row.id, row.payload);
+          db.exec('COMMIT');
+        } catch (error) {
+          db.exec('ROLLBACK');
+          throw error;
+        }
+      } else {
+        clearTimeout(backupTimer);
+        backupTimer = undefined;
+        database?.close();
+        database = undefined;
+        const staged = path.join(directory, randomUUID() + '.restore.sqlite');
+        const quarantine = path.join(directory, randomUUID() + '.unreadable.sqlite');
+        const moved = [];
+        try {
+          snapshot.prepare('VACUUM INTO ?').run(staged);
+          fs.writeFileSync(authorityPath, '1', { flush: true });
+          for (const suffix of ['', '-journal', '-wal', '-shm']) {
+            const original = databasePath + suffix;
+            if (!fs.existsSync(original)) continue;
+            const preserved = quarantine + suffix;
+            fs.renameSync(original, preserved);
+            moved.push({ original, preserved });
+          }
+          fs.renameSync(staged, databasePath);
+        } catch (error) {
+          for (const { original, preserved } of moved.reverse()) fs.renameSync(preserved, original);
+          throw error;
+        } finally {
+          fs.rmSync(staged, { force: true });
+        }
       }
       if (typeof event.sender.once === 'function') {
         restoring = true;

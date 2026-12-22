@@ -62,7 +62,7 @@ import {
 import { rewriteAvifMetadata, stripAvifMetadata } from './utils/avifMetadata.mjs';
 import { registerLibraryUserData } from './electron/libraryUserData.mjs';
 import { cacheChunkName, createCacheManifest, inspectCacheChunks } from './electron/metadataCacheGeneration.mjs';
-import { readCacheTombstonesFile } from './utils/cacheTombstones.mjs';
+import { readCacheTombstonesFile, readPreservedCacheTombstones } from './utils/cacheTombstones.mjs';
 import { buildImageMetaHubAvifExtension } from './utils/imageMetaHubAvifExtension.mjs';
 import { createLicenseManager } from './electron/licenseManager.mjs';
 import { licenseClientConfig } from './electron/licenseClientConfig.generated.mjs';
@@ -5666,8 +5666,8 @@ function setupFileOperationHandlers() {
       throw new Error('The metadata cache changed during the update. Retry the operation.');
     }
     const tombstoneIds = tombstones === 'preserve'
-      ? previous?.tombstoneIds ?? (previous?.tombstoneCount
-        ? (await readCacheTombstonesFile(cacheDir, safeCacheId))?.ids : []) : tombstones?.ids ?? [];
+      ? await readPreservedCacheTombstones(cacheDir, safeCacheId, previous)
+      : tombstones?.ids ?? [];
     if (!Array.isArray(tombstoneIds) ||
         (tombstones === 'preserve' && (previous?.tombstoneCount ?? 0) !== tombstoneIds.length) ||
         (tombstones && tombstones !== 'preserve' && tombstones.chunkCount !== record.chunkCount)) {

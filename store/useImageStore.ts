@@ -2460,6 +2460,7 @@ export const useImageStore = create<ImageState>((set, get) => {
         return [shadow?.assetId ? noteAssetKey(shadow.assetId) : noteImageKey(image.id), shadow?.notes] as const;
     }), beforeLoad);
 
+    let autoTagStartEpoch = 0;
     let clearAutoTagsInFlight: Promise<void> | undefined;
 
     const clearAllAutoTags = () => {
@@ -4027,6 +4028,7 @@ export const useImageStore = create<ImageState>((set, get) => {
                 return false;
             }
 
+            const startEpoch = autoTagStartEpoch;
             let generation: number;
             try {
                 await clearAutoTagsInFlight;
@@ -4036,7 +4038,7 @@ export const useImageStore = create<ImageState>((set, get) => {
                 set({ error: 'The auto-tag index is unavailable.' });
                 return false;
             }
-            if (get().isAutoTagging || clearAutoTagsInFlight) return false;
+            if (startEpoch !== autoTagStartEpoch || get().isAutoTagging || clearAutoTagsInFlight) return false;
 
             const worker = new Worker(
                 new URL('../services/workers/autoTaggingWorker.ts', import.meta.url),
@@ -4194,6 +4196,7 @@ export const useImageStore = create<ImageState>((set, get) => {
         startAutoTaggingForImage: (imageId) => get().startAutoTagging('', false, { targetImageId: imageId }),
 
         cancelAutoTagging: () => {
+            autoTagStartEpoch += 1;
             const { autoTaggingWorker } = get();
             if (autoTaggingWorker) {
                 autoTaggingWorker.postMessage({ type: 'cancel' });
