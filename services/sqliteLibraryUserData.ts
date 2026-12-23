@@ -26,7 +26,7 @@ export type LibraryPersonalRequest =
   | { action: 'rename'; domain: Domain; id: string; targetId: string }
   | { action: 'patch'; domain: Domain; id: string; patch: UserDataSemanticPatch }
   | { action: 'suppress-auto-tags'; domain: 'autoTagOverrides'; id: string; tags: string[] }
-  | { action: 'transfer'; transfers: Transfer[]; move: boolean };
+  | { action: 'transfer' | 'transfer-auto-tag-overrides'; transfers: Transfer[]; move: boolean };
 
 export function sqliteLibraryBridge() {
   return typeof window !== 'undefined' ? window.electronAPI?.libraryPersonalRecords : undefined;

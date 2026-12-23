@@ -6,6 +6,13 @@ let generation = 0;
 let known = false;
 const suppressedByImage = new Map<string, Set<string>>();
 let loadingOverrides: Promise<void> | undefined;
+let pendingWrite: Promise<unknown> = Promise.resolve();
+
+function writeOverrides<T>(work: () => Promise<T>) {
+  const operation = pendingWrite.then(work);
+  pendingWrite = operation.catch(() => {});
+  return operation;
+}
 
 async function loadOverrides() {
   if (!sqliteLibraryBridge()) return;
@@ -24,12 +31,31 @@ async function loadOverrides() {
 export async function suppressAutoTags(imageId: string, tags: string[]): Promise<boolean> {
   const bridge = sqliteLibraryBridge();
   if (!bridge) return false;
-  await loadOverrides();
-  await bridge({ action: 'suppress-auto-tags', domain: 'autoTagOverrides', id: imageId, tags });
-  const suppressed = suppressedByImage.get(imageId) ?? new Set<string>();
-  for (const tag of tags) suppressed.add(tag);
-  suppressedByImage.set(imageId, suppressed);
-  return true;
+  return writeOverrides(async () => {
+    await loadOverrides();
+    await bridge({ action: 'suppress-auto-tags', domain: 'autoTagOverrides', id: imageId, tags });
+    const suppressed = suppressedByImage.get(imageId) ?? new Set<string>();
+    for (const tag of tags) suppressed.add(tag);
+    suppressedByImage.set(imageId, suppressed);
+    return true;
+  });
+}
+
+export async function transferAutoTagOverrides(
+  transfers: Array<{ sourceImageId: string; targetImageId: string }>,
+  mode: 'copy' | 'move',
+): Promise<void> {
+  const bridge = sqliteLibraryBridge();
+  if (!bridge || !transfers.length) return;
+  await writeOverrides(async () => {
+    await loadOverrides();
+    const { records } = await bridge({ action: 'transfer-auto-tag-overrides', transfers, move: mode === 'move' });
+    if (!records) throw new Error('Could not transfer auto-tag overrides.');
+    for (const { imageId, tags } of records as Array<{ imageId: string; tags: string[] }>) {
+      if (tags.length) suppressedByImage.set(imageId, new Set(tags));
+      else suppressedByImage.delete(imageId);
+    }
+  });
 }
 
 export async function loadAutoTagGeneration(clear = false): Promise<number> {

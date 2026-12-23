@@ -1,3 +1,4 @@
+import { transferAutoTagOverrides } from './autoTagGeneration';
 import type { IndexedImage } from '../types';
 import { flushReferenceRemaps } from './boards/referenceSync';
 import cacheManager from './cacheManager';
@@ -99,6 +100,7 @@ export async function renameIndexedImage(
 
   registerStableUserDataImages([renamedImage]);
   const userDataStatus = await getUserDataPersistenceStatus();
+  await transferAutoTagOverrides([{ sourceImageId: oldImageId, targetImageId: renamedImage.id }], 'move');
   if (userDataStatus.authority !== 'sqlite') {
     await transferImagePersistence(oldImageId, renamedImage.id, 'move');
   }

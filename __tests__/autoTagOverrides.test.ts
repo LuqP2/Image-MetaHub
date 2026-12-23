@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { discardClearedAutoTags, loadAutoTagGeneration, suppressAutoTags } from '../services/autoTagGeneration';
+import { discardClearedAutoTags, loadAutoTagGeneration, suppressAutoTags, transferAutoTagOverrides } from '../services/autoTagGeneration';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -17,4 +17,16 @@ it('applies persisted and newly removed auto-tags to rebuilt entries for the mat
   });
   expect(discardClearedAutoTags(entry).autoTags).toEqual(['water']);
   expect(discardClearedAutoTags({ ...entry, id: 'other' }).autoTags).toEqual(entry.autoTags);
+
+  bridge.mockResolvedValueOnce({ records: [{ imageId: 'copy', tags: ['trees', 'rocks'] }] });
+  await transferAutoTagOverrides([{ sourceImageId: 'fixture', targetImageId: 'copy' }], 'copy');
+  expect(discardClearedAutoTags({ ...entry, id: 'copy' }).autoTags).toEqual(['water']);
+  expect(discardClearedAutoTags(entry).autoTags).toEqual(['water']);
+
+  bridge.mockResolvedValueOnce({ records: [
+    { imageId: 'fixture', tags: [] }, { imageId: 'moved', tags: ['trees', 'rocks'] },
+  ] });
+  await transferAutoTagOverrides([{ sourceImageId: 'fixture', targetImageId: 'moved' }], 'move');
+  expect(discardClearedAutoTags(entry).autoTags).toEqual(entry.autoTags);
+  expect(discardClearedAutoTags({ ...entry, id: 'moved' }).autoTags).toEqual(['water']);
 });

@@ -255,19 +255,31 @@ export function registerLibraryUserData({ ipcMain, userDataPath, isAuthorized, g
     }
     if (!imported) throw new Error('Library data is still being migrated.');
 
-    if (request?.action === 'transfer') {
+    if (request?.action === 'transfer' || request?.action === 'transfer-auto-tag-overrides') {
+      const onlyOverrides = request.action === 'transfer-auto-tag-overrides';
+      const affectedIds = new Set();
       commit(() => {
         const copies = request.transfers.filter(({ sourceImageId, targetImageId }) => sourceImageId !== targetImageId);
-        for (const domain of ['annotations', 'shadows', 'autoTagOverrides']) {
+        for (const domain of onlyOverrides ? ['autoTagOverrides'] : ['annotations', 'shadows']) {
           const sources = copies.map(copy => read(domain, copy.sourceImageId));
-          if (request.move) for (const { sourceImageId } of copies) erase(domain, sourceImageId);
+          if (request.move) for (const { sourceImageId } of copies) {
+            affectedIds.add(sourceImageId);
+            erase(domain, sourceImageId);
+          }
           copies.forEach(({ targetImageId }, index) => {
-            if (sources[index]) put(domain, { ...sources[index], imageId: targetImageId, updatedAt: Date.now() });
+            affectedIds.add(targetImageId);
+            if (sources[index]) put(domain, {
+              ...sources[index],
+              imageId: targetImageId,
+              ...(!onlyOverrides && { updatedAt: Date.now() }),
+            });
           });
         }
       });
       scheduleBackup(db);
-      return {};
+      return onlyOverrides ? {
+        records: [...affectedIds].map(imageId => read('autoTagOverrides', imageId) ?? { imageId, tags: [] }),
+      } : {};
     }
 
     const { domain } = request;

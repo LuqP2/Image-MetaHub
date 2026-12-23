@@ -119,10 +119,18 @@ describe('isolated SQLite library storage', () => {
     });
     ipc(channel, { action: 'suppress-auto-tags', domain, id: 'fixture-image', tags: ['trees'] });
     ipc(channel, { action: 'suppress-auto-tags', domain, id: 'fixture-image', tags: ['trees', 'rocks'] });
+    ipc(channel, { action: 'put', domain: 'annotations', records: [{ imageId: 'fixture-image', isFavorite: true }] });
+    expect(ipc(channel, {
+      action: 'transfer-auto-tag-overrides', move: true,
+      transfers: [{ sourceImageId: 'fixture-image', targetImageId: 'moved-image' }],
+    })).toEqual({ records: [{ imageId: 'fixture-image', tags: [] }, { imageId: 'moved-image', tags: ['trees', 'rocks'] }] });
+    expect(ipc(channel, { action: 'read', domain: 'annotations' })).toEqual({
+      records: [{ imageId: 'fixture-image', isFavorite: true }],
+    });
     close?.();
     const restarted = open();
     expect(restarted(channel, { action: 'read', domain })).toEqual({
-      records: [{ imageId: 'fixture-image', tags: ['trees', 'rocks'] }],
+      records: [{ imageId: 'moved-image', tags: ['trees', 'rocks'] }],
     });
   });
 

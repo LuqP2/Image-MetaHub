@@ -1,3 +1,4 @@
+import { transferAutoTagOverrides } from './autoTagGeneration';
 import { processFiles } from './fileIndexer';
 import { bulkTransferImagePersistence } from './imageAnnotationsStorage';
 import { createBoardReferenceRemap } from './boards/assetResolver';
@@ -267,6 +268,7 @@ export async function transferIndexedImages({
     }
   }
 
+  await transferAutoTagOverrides(uiTransfers, mode);
   if (persistenceTransfers.length > 0) {
     await bulkTransferImagePersistence(persistenceTransfers, 'copy');
   }
