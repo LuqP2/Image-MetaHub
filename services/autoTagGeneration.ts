@@ -1,8 +1,36 @@
 import type { IndexedImage } from '../types';
+import { readSqliteLibraryRecords, sqliteLibraryBridge } from './sqliteLibraryUserData';
 
 const STORAGE_KEY = 'image-metahub-auto-tag-generation';
 let generation = 0;
 let known = false;
+const suppressedByImage = new Map<string, Set<string>>();
+let loadingOverrides: Promise<void> | undefined;
+
+async function loadOverrides() {
+  if (!sqliteLibraryBridge()) return;
+  loadingOverrides ??= readSqliteLibraryRecords<{ imageId: string; tags: string[] }>('autoTagOverrides')
+    .then(records => {
+      for (const { imageId, tags } of records) {
+        suppressedByImage.set(imageId, new Set(tags));
+      }
+    }).catch(error => {
+      loadingOverrides = undefined;
+      throw error;
+    });
+  await loadingOverrides;
+}
+
+export async function suppressAutoTags(imageId: string, tags: string[]): Promise<boolean> {
+  const bridge = sqliteLibraryBridge();
+  if (!bridge) return false;
+  await loadOverrides();
+  await bridge({ action: 'suppress-auto-tags', domain: 'autoTagOverrides', id: imageId, tags });
+  const suppressed = suppressedByImage.get(imageId) ?? new Set<string>();
+  for (const tag of tags) suppressed.add(tag);
+  suppressedByImage.set(imageId, suppressed);
+  return true;
+}
 
 export async function loadAutoTagGeneration(clear = false): Promise<number> {
   if (window.electronAPI?.autoTagGeneration) {
@@ -16,6 +44,7 @@ export async function loadAutoTagGeneration(clear = false): Promise<number> {
     }
   }
   known = true;
+  if (!clear) await loadOverrides();
   return generation;
 }
 
@@ -23,9 +52,11 @@ export function currentAutoTagGeneration(): number {
   return generation;
 }
 
-export function discardClearedAutoTags<T extends Pick<IndexedImage, 'autoTags' | 'autoTagsGeneration'>>(entry: T): T {
+export function discardClearedAutoTags<T extends Pick<IndexedImage, 'id' | 'autoTags' | 'autoTagsGeneration'>>(entry: T): T {
   if (entry.autoTags?.length && (!known || (entry.autoTagsGeneration ?? 0) < generation)) {
     return { ...entry, autoTags: undefined };
   }
-  return entry;
+  const suppressed = suppressedByImage.get(entry.id);
+  if (!suppressed || !entry.autoTags?.some(tag => suppressed.has(tag))) return entry;
+  return { ...entry, autoTags: entry.autoTags.filter(tag => !suppressed.has(tag)) };
 }

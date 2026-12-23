@@ -34,6 +34,35 @@ afterEach(async () => {
 });
 
 describe('isolated SQLite library storage', () => {
+  it('resumes a committed import batch after restart and discards checkpoints for a changed source', () => {
+    const ipc = open();
+    const channel = 'library-personal-records';
+    const domain = 'annotations';
+    const first = { imageId: 'synthetic-1', isFavorite: true };
+    const second = { imageId: 'synthetic-2', isFavorite: false };
+    ipc(channel, { action: 'prepare-migration-domain', domain, fingerprint: 'original', total: 2 });
+    ipc(channel, { action: 'migrate-records', domain, fingerprint: 'original', offset: 0, records: [first] });
+    close?.();
+
+    const restarted = open();
+    expect(restarted(channel, { action: 'prepare-migration-domain', domain, fingerprint: 'original', total: 2 }))
+      .toEqual({ written: 1 });
+    expect(() => restarted(channel, { action: 'finish-migration' })).toThrow('incomplete');
+    expect(() => restarted(channel, { action: 'read', domain })).toThrow('still being migrated');
+    restarted(channel, { action: 'migrate-records', domain, fingerprint: 'original', offset: 1, records: [second] });
+
+    expect(restarted(channel, { action: 'prepare-migration-domain', domain, fingerprint: 'changed', total: 1 }))
+      .toEqual({ written: 0 });
+    expect(() => restarted(channel, { action: 'migrate-records', domain, fingerprint: 'original', offset: 0, records: [first] }))
+      .toThrow('stale');
+    restarted(channel, { action: 'migrate-records', domain, fingerprint: 'changed', offset: 0, records: [second] });
+    for (const empty of ['shadows', 'manualTags', 'clusterPreferences', 'automationRules']) {
+      restarted(channel, { action: 'prepare-migration-domain', domain: empty, fingerprint: 'empty', total: 0 });
+    }
+    expect(restarted(channel, { action: 'finish-migration' })).toEqual({ ready: true });
+    expect(restarted(channel, { action: 'read', domain })).toEqual({ records: [second] });
+  });
+
   it('blocks writes before import, validates the import and preserves membership across reopening', async () => {
     const ipc = open();
     const collection = { id: 'fixture', name: 'Fixture', imageIds: ['file-1', 'offline-file'] };
@@ -78,6 +107,23 @@ describe('isolated SQLite library storage', () => {
       expect(() => ipc(channel, request, detachedViewer)).toThrow('unavailable in this window');
     }
     expect(() => ipc('library-user-data-backup', { action: 'list' }, detachedViewer)).toThrow('unavailable in this window');
+  });
+
+  it('keeps per-image auto-tag removals through repeated edits and restart', () => {
+    const ipc = open();
+    const channel = 'library-personal-records';
+    const domain = 'autoTagOverrides';
+    ipc(channel, {
+      action: 'migrate',
+      snapshot: { annotations: [], shadows: [], manualTags: [], clusterPreferences: [], automationRules: [] },
+    });
+    ipc(channel, { action: 'suppress-auto-tags', domain, id: 'fixture-image', tags: ['trees'] });
+    ipc(channel, { action: 'suppress-auto-tags', domain, id: 'fixture-image', tags: ['trees', 'rocks'] });
+    close?.();
+    const restarted = open();
+    expect(restarted(channel, { action: 'read', domain })).toEqual({
+      records: [{ imageId: 'fixture-image', tags: ['trees', 'rocks'] }],
+    });
   });
 
   it('keeps the auto-tag removal generation after restarting', () => {

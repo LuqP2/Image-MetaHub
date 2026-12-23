@@ -11,6 +11,7 @@ import { resolveTheme } from './src/theme/themeRegistry';
 import { useSemanticStore } from './store/useSemanticStore';
 import { useLicenseStore } from './store/useLicenseStore';
 import { initializeSavedPromptSynchronization } from './store/useSavedPromptStore';
+import { LibraryActivity } from './components/LibraryActivity';
 import { useImageLoader } from './hooks/useImageLoader';
 import { useMetadataMigrations } from './hooks/useMetadataMigrations';
 import { LIBRARY_CACHE_REBUILD_KEY } from './utils/cacheReset';
@@ -284,7 +285,7 @@ export default function App() {
   useEffect(() => initializeSavedPromptSynchronization(), []);
 
   // --- Hooks ---
-  const { handleSelectFolder, handleUpdateFolder, handleLoadFromStorage, handleRemoveDirectory, loadDirectory, processNewWatchedFiles } = useImageLoader();
+  const { handleSelectFolder, handleUpdateFolder, handleLoadFromStorage, handleRemoveDirectory, loadDirectory, processNewWatchedFiles, retryDirectoryActivity } = useImageLoader();
   const { handleImageSelection, handleDeleteSelectedImages } = useImageSelection();
   useClusterCacheRestore();
   const { generateWithA1111, isGenerating: isGeneratingA1111 } = useGenerateWithA1111();
@@ -319,7 +320,6 @@ export default function App() {
   const progress = useImageStore((state) => state.progress);
   const indexingState = useImageStore((state) => state.indexingState);
   const enrichmentProgress = useImageStore((state) => state.enrichmentProgress);
-  const backgroundIndexingPaused = useImageStore(state => state.backgroundIndexingPaused);
   const directoryProgress = useImageStore((state) => state.directoryProgress);
 
   // Status selectors
@@ -4142,9 +4142,7 @@ export default function App() {
     !relatedImages && libraryView === 'library' &&
     safeFilteredImages.length === 0 &&
     (isStartupHydrating || isLoading || activeFolderHasProgress);
-  const rebuildCatalogProgress = isRebuildingLibraryCache && isStartupHydrating
-    ? Object.values(directoryProgress).find((entry) => entry.total > 0)
-    : undefined;
+
 
   return (
     <React.Profiler id="App" onRender={appProfilerOnRender}>
@@ -4374,53 +4372,12 @@ export default function App() {
             </div>
           )}
 
-          {isRebuildingLibraryCache && isStartupHydrating && (
+          {isRebuildingLibraryCache && isStartupHydrating && Object.keys(directoryProgress).length === 0 && (
             <div role="status" className="shrink-0 border-b border-blue-500/20 bg-blue-500/10 px-4 py-2 text-sm text-blue-300">
-              {enrichmentProgress && enrichmentProgress.total > 0
-                ? `Indexing metadata… ${enrichmentProgress.processed.toLocaleString()} / ${enrichmentProgress.total.toLocaleString()}`
-                : rebuildCatalogProgress
-                  ? `Reloading library… ${rebuildCatalogProgress.current.toLocaleString()} / ${rebuildCatalogProgress.total.toLocaleString()}`
-                  : 'Reloading library…'}
+              {t('settings.library.reloadingLibrary')}
             </div>
           )}
-          {safeDirectories.map(directory => {
-            const progress = directoryProgress[directory.id];
-            if (progress?.phase) {
-              const phaseKey = {
-                'loading-cache': 'libraryFolders.loadingDirectoryCache',
-                checking: 'libraryFolders.checkingDirectory',
-                repairing: 'libraryFolders.repairingDirectory',
-                updating: 'libraryFolders.updatingDirectory',
-                saving: 'libraryFolders.savingDirectory',
-              } as const;
-              return (
-                <div key={directory.id} className="flex shrink-0 items-center justify-between gap-2 border-b border-blue-500/20 bg-blue-500/10 px-4 py-2 text-sm text-blue-300">
-                  <span role="status">
-                    {t(backgroundIndexingPaused && progress.phase !== 'loading-cache'
-                      ? 'libraryFolders.directoryPaused' : phaseKey[progress.phase], { name: directory.name })}
-                    {progress.total > 0 && <span> {progress.current.toLocaleString()} / {progress.total.toLocaleString()}</span>}
-                  </span>
-                  {progress.phase !== 'loading-cache' && progress.phase !== 'saving' && (
-                    <button
-                      type="button"
-                      className="ui-btn-secondary"
-                      onClick={() => useImageStore.setState({ backgroundIndexingPaused: !backgroundIndexingPaused })}
-                    >
-                      {t(backgroundIndexingPaused ? 'libraryFolders.resumeBackground' : 'libraryFolders.pauseBackground')}
-                    </button>
-                  )}
-                </div>
-              );
-            }
-            if (progress?.source !== 'watcher') return null;
-            return (
-              <div key={directory.id} role="status" className="shrink-0 border-b border-blue-500/20 bg-blue-500/10 px-4 py-2 text-sm text-blue-300">
-                {progress.current >= progress.total
-                  ? `Saving index for ${directory.name}…`
-                  : `Indexing ${directory.name}… ${progress.current.toLocaleString()} / ${progress.total.toLocaleString()}`}
-              </div>
-            );
-          })}
+          <LibraryActivity directories={safeDirectories} onRetry={retryDirectoryActivity} />
           {migratingLibraryData && (
             <div role="status" className="shrink-0 border-b border-blue-500/20 bg-blue-500/10 px-4 py-2 text-sm text-blue-300">
               {t('libraryFolders.migratingUserData')}

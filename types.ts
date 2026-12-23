@@ -747,7 +747,7 @@ export interface ElectronAPI {
   cacheData: (args: { cacheId: string; data: any }) => Promise<{ success: boolean; error?: string }>;
   writeJsonCacheData: (args: { cacheId: string; data: any }) => Promise<{ success: boolean; error?: string }>;
   libraryPersonalRecords?: (request: import('./services/sqliteLibraryUserData').LibraryPersonalRequest) =>
-    Promise<{ ready?: boolean; records?: unknown[]; payload?: Record<string, unknown> | null }>;
+    Promise<{ ready?: boolean; written?: number; records?: unknown[]; payload?: Record<string, unknown> | null }>;
   libraryUserDataBackup?: (request: { action: 'list' | 'create' } | { action: 'restore'; id: string }) =>
     Promise<{ id?: string; snapshots?: Array<{ id: string; createdAt: number }> }>;
   libraryCollections?: (request:

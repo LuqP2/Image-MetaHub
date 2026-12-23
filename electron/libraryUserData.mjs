@@ -11,7 +11,11 @@ const recordKeys = {
   manualTags: 'name',
   clusterPreferences: 'clusterId',
   automationRules: 'id',
+  autoTagOverrides: 'imageId',
 };
+
+const legacyDomains = Object.keys(recordKeys).filter(domain => domain !== 'autoTagOverrides');
+const migrationBatchSize = 512;
 
 export function registerLibraryUserData({ ipcMain, userDataPath, isAuthorized, getDetachedViewerImageId = () => undefined, usesAlternateAnnotationStorage = () => false }) {
   const directory = path.join(userDataPath, PROVENANCE_DIRECTORY_NAME);
@@ -43,6 +47,12 @@ export function registerLibraryUserData({ ipcMain, userDataPath, isAuthorized, g
         CREATE TABLE IF NOT EXISTS imports (
           domain TEXT PRIMARY KEY,
           completed_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS personal_import_progress (
+          domain TEXT PRIMARY KEY,
+          fingerprint TEXT NOT NULL,
+          total INTEGER NOT NULL,
+          written INTEGER NOT NULL
         );
         CREATE TABLE IF NOT EXISTS personal_records (
           domain TEXT NOT NULL,
@@ -171,11 +181,69 @@ export function registerLibraryUserData({ ipcMain, userDataPath, isAuthorized, g
         throw error;
       }
     };
+    const activateImport = () => {
+      backup(db);
+      fs.writeFileSync(authorityPath, '1', { flush: true });
+      db.prepare("INSERT INTO imports (domain, completed_at) VALUES ('personal_records', ?)").run(Date.now());
+      return { ready: true };
+    };
+    const readImportProgress = domain =>
+      db.prepare('SELECT fingerprint, total, written FROM personal_import_progress WHERE domain = ?').get(domain);
+
+    if (request?.action === 'prepare-migration-domain') {
+      if (imported) return { ready: true };
+      const { domain, fingerprint, total } = request;
+      if (!legacyDomains.includes(domain) || typeof fingerprint !== 'string' || !fingerprint ||
+          !Number.isSafeInteger(total) || total < 0) {
+        throw new Error('Invalid library import source.');
+      }
+      const previous = readImportProgress(domain);
+      if (previous?.fingerprint === fingerprint && previous.total === total) {
+        return { written: previous.written };
+      }
+      commit(() => {
+        // This domain is still staging. A changed source invalidates its prior batches.
+        db.prepare('DELETE FROM personal_records WHERE domain = ?').run(domain);
+        db.prepare(`
+          INSERT INTO personal_import_progress (domain, fingerprint, total, written) VALUES (?, ?, ?, 0)
+          ON CONFLICT (domain) DO UPDATE SET fingerprint = excluded.fingerprint, total = excluded.total, written = 0
+        `).run(domain, fingerprint, total);
+      });
+      return { written: 0 };
+    }
+    if (request?.action === 'migrate-records') {
+      if (imported) return { ready: true };
+      const { domain, fingerprint, offset, records } = request;
+      const progress = readImportProgress(domain);
+      if (!legacyDomains.includes(domain) || !progress || fingerprint !== progress.fingerprint ||
+          offset !== progress.written || !Array.isArray(records) || !records.length ||
+          records.length > migrationBatchSize || offset + records.length > progress.total) {
+        throw new Error('Invalid or stale library import batch.');
+      }
+      const written = offset + records.length;
+      commit(() => {
+        for (const record of records) put(domain, record);
+        db.prepare('UPDATE personal_import_progress SET written = ? WHERE domain = ?').run(written, domain);
+      });
+      return { written };
+    }
+    if (request?.action === 'finish-migration') {
+      if (imported) return { ready: true };
+      for (const domain of legacyDomains) {
+        const progress = readImportProgress(domain);
+        const { count } = db.prepare('SELECT count(*) AS count FROM personal_records WHERE domain = ?').get(domain);
+        if (!progress || progress.written !== progress.total || count !== progress.total) {
+          throw new Error('The staged library import is incomplete.');
+        }
+      }
+      return activateImport();
+    }
     if (request?.action === 'migrate') {
       if (imported) return { ready: true };
       commit(() => {
         db.exec('DELETE FROM personal_records');
-        for (const domain of Object.keys(recordKeys)) {
+        db.exec('DELETE FROM personal_import_progress');
+        for (const domain of legacyDomains) {
           const records = request.snapshot?.[domain];
           if (!Array.isArray(records)) throw new Error('The library data snapshot is incomplete.');
           for (const record of records) put(domain, record);
@@ -183,17 +251,14 @@ export function registerLibraryUserData({ ipcMain, userDataPath, isAuthorized, g
           if (count !== records.length) throw new Error('The library record count does not match the source.');
         }
       });
-      backup(db);
-      fs.writeFileSync(authorityPath, '1', { flush: true });
-      db.prepare("INSERT INTO imports (domain, completed_at) VALUES ('personal_records', ?)").run(Date.now());
-      return { ready: true };
+      return activateImport();
     }
     if (!imported) throw new Error('Library data is still being migrated.');
 
     if (request?.action === 'transfer') {
       commit(() => {
         const copies = request.transfers.filter(({ sourceImageId, targetImageId }) => sourceImageId !== targetImageId);
-        for (const domain of ['annotations', 'shadows']) {
+        for (const domain of ['annotations', 'shadows', 'autoTagOverrides']) {
           const sources = copies.map(copy => read(domain, copy.sourceImageId));
           if (request.move) for (const { sourceImageId } of copies) erase(domain, sourceImageId);
           copies.forEach(({ targetImageId }, index) => {
@@ -227,6 +292,19 @@ export function registerLibraryUserData({ ipcMain, userDataPath, isAuthorized, g
           put(domain, { ...source, ...target, [key]: request.targetId, updatedAt: Date.now() });
           erase(domain, request.id);
           return {};
+        }
+        case 'suppress-auto-tags': {
+          if (domain !== 'autoTagOverrides' || !Array.isArray(request.tags) ||
+              !request.tags.every(tag => typeof tag === 'string' && tag.length > 0)) {
+            throw new Error('Invalid auto-tag removal.');
+          }
+          const current = read(domain, request.id);
+          const payload = {
+            imageId: request.id,
+            tags: [...new Set([...(current?.tags ?? []), ...request.tags])],
+          };
+          put(domain, payload);
+          return { payload };
         }
         case 'patch': {
           if (domain !== 'annotations' && domain !== 'shadows') throw new Error('Invalid patch domain.');
