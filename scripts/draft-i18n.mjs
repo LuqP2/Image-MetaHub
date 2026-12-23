@@ -11,11 +11,12 @@ const pending = pendingTranslations(source, catalogs, reviewed, coverage);
 const output = process.argv[2] ?? 'translation-drafts.json';
 const resolved = [];
 const errors = [];
+const notices = [];
 
 if (pending.length) {
   const { TRANSLATION_API_URL: endpoint, TRANSLATION_MODEL: model, TRANSLATION_API_KEY: token } = process.env;
   if (!endpoint || !model || !token) {
-    errors.push('Configure TRANSLATION_API_URL, TRANSLATION_MODEL and TRANSLATION_API_KEY to generate drafts.');
+    notices.push('Draft generation skipped. Configure TRANSLATION_API_URL, TRANSLATION_MODEL and TRANSLATION_API_KEY to generate drafts.');
   } else {
     for (let start = 0; start < pending.length; start += 12) {
       const batch = pending.slice(start, start + 12);
@@ -57,8 +58,8 @@ if (pending.length) {
   }
 }
 
-const summary = `Translation drafts: ${resolved.length}/${pending.length} generated.\n${errors.map((error) => '- ' + error).join('\n')}`;
-writeFileSync(output, JSON.stringify({ drafts: resolved, pending, errors }, null, 2) + '\n');
+const summary = `Translation drafts: ${resolved.length}/${pending.length} generated.\n${[...notices, ...errors].map((message) => '- ' + message).join('\n')}`;
+writeFileSync(output, JSON.stringify({ drafts: resolved, pending, notices, errors }, null, 2) + '\n');
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + '\n');
 console.log(summary);
 if (errors.length) process.exitCode = 1;
