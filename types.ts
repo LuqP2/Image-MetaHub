@@ -478,18 +478,13 @@ export interface LicenseActivationResult {
   status: LicenseClientStatus;
 }
 
-export interface TrialActivationResult {
-  success: boolean;
-  activated: boolean;
-  trialStartDate: number | null;
-  error?: string;
-}
+export type TrialClientStatus =
+  | { state: 'available' | 'recovery_required' }
+  | { state: 'active' | 'suspended' | 'expired'; issuedAt: number; expiresAt: number; campaignId?: string };
 
-export interface TrialExtensionActivationResult {
-  success: boolean;
-  trialExtensionStartDate: number | null;
-  error?: string;
-}
+export type TrialActivationResult =
+  | { success: true; status: TrialClientStatus }
+  | { success: false; error: string };
 
 export type LibraryView = 'library' | 'prompts' | 'explore' | 'models' | 'collections' | 'comfyui' | 'editor' | 'canvas';
 
@@ -690,9 +685,11 @@ export interface ElectronAPI {
   getRuntimeInfo: () => Promise<DesktopRuntimeInfo>;
   getSettings: () => Promise<any>;
   saveSettings: (settings: any, options?: { languageOnly: true } | { themeOnly: true }) => Promise<{ success: boolean; error?: string }>;
+  getTrialStatus: () => Promise<TrialClientStatus>;
+  recoverTrial: () => Promise<TrialActivationResult>;
+  redeemTrial: (campaignId: string) => Promise<TrialActivationResult>;
+  onTrialStatusChanged: (callback: (status: TrialClientStatus) => void) => () => void;
   activateTrial: () => Promise<TrialActivationResult>;
-  activateTrialExtension: () => Promise<TrialExtensionActivationResult>;
-  dismissReleaseTrialExtensionNotice: () => Promise<{ success: boolean; error?: string }>;
   getLicenseStatus: () => Promise<LicenseClientStatus>;
   activateLicense: (key: string, email: string) => Promise<LicenseActivationResult>;
   refreshLicense: () => Promise<LicenseClientStatus>;

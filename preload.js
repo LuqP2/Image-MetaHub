@@ -405,9 +405,15 @@ const electronAPI = {
   getRuntimeInfo: () => ipcRenderer.invoke('get-runtime-info'),
   getSettings: () => ipcRenderer.invoke('get-settings'),
   saveSettings: (settings, options) => ipcRenderer.invoke('save-settings', settings, options),
+  getTrialStatus: () => ipcRenderer.invoke('trial:status'),
+  recoverTrial: () => ipcRenderer.invoke('trial:recover'),
+  redeemTrial: (campaignId) => ipcRenderer.invoke('trial:redeem', campaignId),
+  onTrialStatusChanged: (callback) => {
+    const listener = (_event, status) => callback(status);
+    ipcRenderer.on('trial:changed', listener);
+    return () => ipcRenderer.removeListener('trial:changed', listener);
+  },
   activateTrial: () => ipcRenderer.invoke('trial:activate'),
-  activateTrialExtension: () => ipcRenderer.invoke('trial:extend'),
-  dismissReleaseTrialExtensionNotice: () => ipcRenderer.invoke('trial:dismiss-release-extension-notice'),
   getLicenseStatus: () => ipcRenderer.invoke('license:get-status'),
   activateLicense: (key, email) => ipcRenderer.invoke('license:activate', { key, email }),
   refreshLicense: () => ipcRenderer.invoke('license:refresh'),

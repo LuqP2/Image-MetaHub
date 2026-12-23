@@ -1,7 +1,7 @@
 import { useTranslation, type MessageKey } from '../../i18n/useTranslation';
 import React, { useEffect, useState } from 'react';
 import { Crown } from 'lucide-react';
-import { useLicenseStore } from '../../store/useLicenseStore';
+import { TRIAL_DURATION_DAYS, TRIAL_EXTENSION_DAYS, useLicenseStore } from '../../store/useLicenseStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { SettingsPanel } from './SettingsPanel';
 import { SettingsSectionCard } from './SettingsSectionCard';
@@ -41,6 +41,7 @@ const licenseMessageKeys: Readonly<Record<string, MessageKey>> = {
 
 export const LicenseSettingsPanel: React.FC = () => {
   const { t } = useTranslation();
+  const { trial, trialBusy, trialMessage, initialized, activateTrial, recoverTrial, activateTrialExtension } = useLicenseStore();
   const licenseStatus = useLicenseStore((state) => state.licenseStatus);
   const licenseEmail = useLicenseStore((state) => state.licenseEmail);
   const licensePlan = useLicenseStore((state) => state.licensePlan);
@@ -119,6 +120,28 @@ export const LicenseSettingsPanel: React.FC = () => {
         </div>
       </SettingsSectionCard>
 
+      {initialized && window.electronAPI && (licenseStatus === 'free' || licenseStatus === 'expired') && (
+        <SettingsSectionCard title={t('settings.license.trial')}>
+          {trial.state === 'suspended' && <p className="text-sm text-gray-300">{t('licensing.trial.clock')}</p>}
+          <p className="text-sm text-gray-400">{t('licensing.trial.connection')}</p>
+          <div className="mt-3 flex flex-wrap gap-3">
+            {(trial.state === 'available' || trial.state === 'recovery_required') && (
+              <button type="button" className="ui-btn-primary" disabled={trialBusy} onClick={() => void activateTrial()}>
+                {t('licensing.locked.startTrial', { days: TRIAL_DURATION_DAYS })}
+              </button>
+            )}
+            <button type="button" className="ui-btn" disabled={trialBusy} onClick={() => void recoverTrial()}>
+              {t('licensing.trial.recover')}
+            </button>
+            {trial.state === 'expired' && trial.campaignId && (
+              <button type="button" className="ui-btn-primary" disabled={trialBusy} onClick={() => void activateTrialExtension()}>
+                {t('shell.extendTrial', { days: TRIAL_EXTENSION_DAYS })}
+              </button>
+            )}
+          </div>
+          {trialMessage && <p role="status" className="mt-2 text-sm text-gray-300">{trialMessage}</p>}
+        </SettingsSectionCard>
+      )}
       <SettingsSectionCard
         title={t("settings.license.activatePro")}
         description={t("settings.license.pasteTheEmailUsedAtCheckoutAnd")}

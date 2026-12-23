@@ -3,7 +3,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { X, Crown, Sparkles, GitCompare, BarChart3, CheckCircle2, Download, Tag, Box, Image as ImageIcon, LucideIcon } from 'lucide-react';
 import { ProFeature, CLUSTERING_FREE_TIER_LIMIT, SEMANTIC_FREE_TIER_LIMIT, useProModalStore } from '../hooks/useFeatureAccess';
-import { TRIAL_DURATION_DAYS } from '../store/useLicenseStore';
+import { TRIAL_DURATION_DAYS, useLicenseStore } from '../store/useLicenseStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { ProPlanCheckoutOptions } from './ProPlanSelector';
 
@@ -35,6 +35,8 @@ const ProOnlyModal: React.FC<ProOnlyModalProps> = ({
   feature,
   canStartTrial,
   onStartTrial,
+  isPro,
+  isTrialActive,
 }) => {
   const { t: tr } = useTranslation();
   const featureInfo: Record<ProFeature, FeatureCopy> = {
@@ -215,6 +217,8 @@ const ProOnlyModal: React.FC<ProOnlyModalProps> = ({
   };
 
   const creatorAttributionToken = useSettingsStore((state) => state.creatorAttributionToken);
+  const { trial, trialBusy, trialMessage, recoverTrial } = useLicenseStore();
+  const canRecover = !!window.electronAPI && !isPro && !isTrialActive;
   const blockedAttempts = useProModalStore((state) => state.blockedAttempts[feature] ?? 0);
 
   if (!isOpen) return null;
@@ -285,6 +289,7 @@ const ProOnlyModal: React.FC<ProOnlyModalProps> = ({
             {canStartTrial ? (
               <>
                 <button
+                  disabled={trialBusy}
                   onClick={() => {
                     void onStartTrial();
                   }}
@@ -314,6 +319,17 @@ const ProOnlyModal: React.FC<ProOnlyModalProps> = ({
                 <p className="text-center text-xs text-gray-500">
                   {tr('licensing.locked.refundOpenSource')}</p>
               </>
+            )}
+            {canRecover && (
+              <div className="space-y-2 text-center">
+                {trial.state === 'suspended' && <p className="text-sm text-gray-300">{tr('licensing.trial.clock')}</p>}
+                <p className="text-xs text-gray-400">{tr('licensing.trial.connection')}</p>
+                <button type="button" disabled={trialBusy} className="text-sm text-accent disabled:opacity-50"
+                  onClick={async () => { if (await recoverTrial()) onClose(); }}>
+                  {tr('licensing.trial.recover')}
+                </button>
+                {trialMessage && <p role="status" className="text-sm text-gray-300">{trialMessage}</p>}
+              </div>
             )}
             {creatorAttributionToken ? (
               <p className="text-center text-xs text-gray-500">{tr('licensing.attributionCheckout')}</p>

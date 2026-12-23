@@ -6,6 +6,7 @@ import { D1StripeBillingRepository } from './stripeBillingRepository.js';
 import { StripeBillingService, createStripeBillingConfig } from './stripeBillingService.js';
 import { createStripeClient, verifyStripeWebhook } from './stripeClient.js';
 import { ResendDeliveryClient } from './resendClient.js';
+import { handleTrialRequest } from './trialService.js';
 
 const JSON_HEADERS = {
   'content-type': 'application/json; charset=utf-8',
@@ -115,6 +116,15 @@ export async function handleRequest(request, env, context) {
     return json({ error: { code: 'not_found', message: 'Not found.' } }, 404);
   }
 
+  const trial = /^\/v1\/trials\/(activate|recover|redeem)$/.exec(url.pathname);
+  if (request.method === 'POST' && trial) {
+    try {
+      return json(await handleTrialRequest(trial[1], request, env));
+    } catch (error) {
+      if (error instanceof LicenseError) throw error;
+      return json({ error: { code: 'unavailable', message: 'Trial service unavailable.' } }, 503);
+    }
+  }
   const service = createService(env);
 
   if (url.pathname.startsWith('/v1/admin/')) {

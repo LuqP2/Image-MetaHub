@@ -6,7 +6,7 @@ import { useLicenseStore } from '../store/useLicenseStore';
 describe('Model Manager entitlement', () => {
   beforeEach(() => {
     localStorage.clear();
-    useLicenseStore.setState({ initialized: true, licenseStatus: 'free', trialActivated: false, trialStartDate: null });
+    useLicenseStore.setState({ initialized: true, licenseStatus: 'free', trial: { state: 'available' } });
   });
   afterEach(cleanup);
 
@@ -26,10 +26,10 @@ describe('Model Manager entitlement', () => {
   });
 
   it('allows an active trial and blocks an expired trial', () => {
-    useLicenseStore.setState({ licenseStatus: 'trial', trialStartDate: Date.now() });
+    useLicenseStore.setState({ licenseStatus: 'trial', trial: { state: 'active', issuedAt: Date.now(), expiresAt: Date.now() + 604800000 } });
     const { result } = renderHook(() => useFeatureAccess());
     expect(result.current.canUseModelManager).toBe(true);
-    act(() => useLicenseStore.setState({ trialStartDate: Date.now() - 30 * 86400000 }));
+    act(() => useLicenseStore.setState({ trial: { state: 'expired', issuedAt: 1, expiresAt: 2 } }));
     expect(result.current.canUseModelManager).toBe(false);
   });
 });

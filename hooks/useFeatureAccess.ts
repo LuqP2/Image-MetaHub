@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { create } from 'zustand';
 import { persist, createJSONStorage, StateStorage } from 'zustand/middleware';
-import { useLicenseStore, TRIAL_DURATION_DAYS, getTrialPeriod } from '../store/useLicenseStore';
+import { useLicenseStore } from '../store/useLicenseStore';
 
 export type ProFeature = 'a1111' | 'comfyui' | 'comparison' | 'analytics' | 'clustering' | 'batch_export' | 'bulk_tagging' | 'file_management' | 'image_editor' | 'semantic_search' | 'model_manager' | 'prompt_library_advanced' | 'canvas';
 
@@ -112,28 +112,6 @@ export const useProModalStore = create<ProModalState>()(
   )
 );
 
-// Helper: Check if trial has expired
-const isTrialExpired = (trialStartDate: number | null, durationDays = TRIAL_DURATION_DAYS): boolean => {
-  if (!trialStartDate) return false;
-
-  const now = Date.now();
-  const trialEnd = trialStartDate + durationDays * 24 * 60 * 60 * 1000;
-
-  // Clock rollback or expired
-  return now < trialStartDate || now >= trialEnd;
-};
-
-// Helper: Calculate days remaining in trial
-const calculateDaysRemaining = (trialStartDate: number | null, durationDays = TRIAL_DURATION_DAYS): number => {
-  if (!trialStartDate) return 0;
-
-  const now = Date.now();
-  const trialEnd = trialStartDate + durationDays * 24 * 60 * 60 * 1000;
-  const msRemaining = trialEnd - now;
-
-  return Math.max(0, Math.ceil(msRemaining / (24 * 60 * 60 * 1000)));
-};
-
 export const useFeatureAccess = () => {
   const licenseStore = useLicenseStore();
   const proModalOpen = useProModalStore((state) => state.proModalOpen);
@@ -149,21 +127,15 @@ export const useFeatureAccess = () => {
 
   // Compute status (CENTRALIZED LOGIC HERE!)
   const isPro = devOverride || hasProLicense;
-  const trialPeriod = getTrialPeriod(licenseStore);
-
-  const isTrialActive = isInitialized &&
-                        licenseStore.licenseStatus === 'trial' &&
-                        !!trialPeriod.startDate && !isTrialExpired(trialPeriod.startDate, trialPeriod.durationDays);
-
-  const isExpired = isInitialized && licenseStore.licenseStatus === 'expired';
-  // Post-trial recovery surface: shown once per trial, until the user dismisses it.
+  const trial = licenseStore.trial;
+  const isTrialActive = isInitialized && trial.state === 'active' && Date.now() < trial.expiresAt;
+  const isExpired = isInitialized && !hasProLicense && trial.state === 'expired';
   const showTrialExpiredNotice = isExpired && !licenseStore.trialExpiredNoticeDismissed;
   const isFree = isInitialized && licenseStore.licenseStatus === 'free';
-  const trialUsed = isInitialized && licenseStore.trialActivated;
-  const canStartTrial = isInitialized && licenseStore.trialAvailable && !hasProLicense && !isTrialActive && !trialUsed;
-  const canExtendTrial = isExpired && licenseStore.trialAvailable && !isPro && trialUsed
-    && !!licenseStore.trialStartDate && !licenseStore.trialExtensionStartDate && !licenseStore.trialRelease023?.grantedAt
-    && Date.now() > licenseStore.trialStartDate + TRIAL_DURATION_DAYS * 86400000;
+  const trialUsed = isInitialized && trial.state !== 'available' && trial.state !== 'recovery_required';
+  const canStartTrial = isInitialized && !!window.electronAPI && !isPro
+    && (trial.state === 'available' || trial.state === 'recovery_required');
+  const canExtendTrial = isExpired && !isPro && !!trial.campaignId;
 
   // Keep the development shortcut working, but do not open paid features before license state loads.
   const allowDuringInit = devOverride;
@@ -183,9 +155,8 @@ export const useFeatureAccess = () => {
   // indexes is capped, so the flag gates the *unlimited* index, not the feature.
   const canUseUnlimitedSemanticSearch = allowDuringInit || canUseDuringTrialOrPro;
 
-  // Trial countdown
-  const trialDaysRemaining = isInitialized
-    ? calculateDaysRemaining(trialPeriod.startDate, trialPeriod.durationDays)
+  const trialDaysRemaining = isTrialActive && trial.state === 'active'
+    ? Math.ceil((trial.expiresAt - Date.now()) / 86400000)
     : 0;
 
   // Modal control

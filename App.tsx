@@ -44,8 +44,6 @@ import SettingsModal from './components/SettingsModal';
 import { OPEN_VISUAL_SEARCH_SETTINGS_EVENT } from './components/SemanticSearchBar';
 import VisualSearchOnboarding from './components/VisualSearchOnboarding';
 import ChangelogModal from './components/ChangelogModal';
-import ReleaseTrialExtensionNotice from './components/ReleaseTrialExtensionNotice';
-import { TRIAL_EXTENSION_RELEASE } from './utils/trialPeriod.mjs';
 import TrialExtensionModal from './components/TrialExtensionModal';
 import UpdateNotificationModal, { type UpdateNotificationStatus } from './components/UpdateNotificationModal';
 import ComparisonModal from './components/ComparisonModal';
@@ -551,9 +549,6 @@ export default function App() {
   const [isHotkeyHelpOpen, setIsHotkeyHelpOpen] = useState(false);
   const [isChangelogModalOpen, setIsChangelogModalOpen] = useState(false);
   const [isTrialExtensionModalOpen, setIsTrialExtensionModalOpen] = useState(false);
-  const [changelogReady, setChangelogReady] = useState(false);
-  const [offerTrialAfterChangelog, setOfferTrialAfterChangelog] = useState(false);
-  const [pendingTrialExtensionOffer, setPendingTrialExtensionOffer] = useState(false);
   const [updateModalState, setUpdateModalState] = useState<{
     isOpen: boolean;
     status: UpdateNotificationStatus;
@@ -674,7 +669,7 @@ export default function App() {
     a1111Enabled: state.a1111Enabled,
     comfyUIEnabled: state.comfyUIEnabled,
   }));
-  const viewerLicenseSyncToken = useLicenseStore((state) => `${state.initialized}:${state.licenseStatus}:${state.trialActivated}:${state.trialStartDate ?? ''}`);
+  const viewerLicenseSyncToken = useLicenseStore((state) => `${state.initialized}:${state.licenseStatus}:${state.trial.state}`);
 
   const queueCount = useGenerationQueueStore((state) =>
     state.items.filter((item) => item.status === 'waiting' || item.status === 'processing').length
@@ -914,8 +909,6 @@ export default function App() {
     canUseFullClustering,
     showProModal,
     startTrial,
-    canExtendTrial,
-    initialized: licenseInitialized,
   } = useFeatureAccess();
 
   const libraryCanvas = useLibraryCanvas({ view: libraryView, navigate: setLibraryView,
@@ -928,14 +921,6 @@ export default function App() {
     if (!canUseCanvas) { showProModal('canvas'); return; }
     setBoardAddImages(selected);
   }, [canUseCanvas, showProModal]);
-
-  // Closing the update changelog may precede license hydration. Wait for it before
-  // consuming the offer, and never trigger it when reopening changelog from Help.
-  useEffect(() => {
-    if (!pendingTrialExtensionOffer || !licenseInitialized || isChangelogModalOpen) return;
-    setPendingTrialExtensionOffer(false);
-    if (canExtendTrial) setIsTrialExtensionModalOpen(true);
-  }, [pendingTrialExtensionOffer, licenseInitialized, isChangelogModalOpen, canExtendTrial]);
 
   const persistChangelogViewed = async (version: string) => {
     setLastViewedVersion(version);
@@ -951,11 +936,6 @@ export default function App() {
 
   const handleCloseChangelog = () => {
     setIsChangelogModalOpen(false);
-    if (currentVersion === TRIAL_EXTENSION_RELEASE) void persistChangelogViewed(currentVersion);
-    if (offerTrialAfterChangelog) {
-      setOfferTrialAfterChangelog(false);
-      setPendingTrialExtensionOffer(true);
-    }
   };
 
   useEffect(() => {
@@ -1686,9 +1666,8 @@ export default function App() {
 
       // Check if this is a new version since last view (or first run)
       if (currentLastViewed !== version) {
-        setOfferTrialAfterChangelog(!!currentLastViewed && version !== TRIAL_EXTENSION_RELEASE);
         setIsChangelogModalOpen(true);
-        if (version !== TRIAL_EXTENSION_RELEASE) await persistChangelogViewed(version);
+        await persistChangelogViewed(version);
 
         // Navigation-change onboarding: shown once ever to users updating from a previous
         // version (not on a fresh install), gated by a dedicated flag so it never repeats on
@@ -1700,7 +1679,6 @@ export default function App() {
           );
         }
       }
-      setChangelogReady(true);
     };
 
     checkForNewVersion();
@@ -3766,7 +3744,7 @@ export default function App() {
           case 'start-trial': {
             const activated = await useLicenseStore.getState().activateTrial();
             if (!activated) {
-              throw new Error(useLicenseStore.getState().licenseMessage || 'The trial could not be started.');
+              throw new Error(useLicenseStore.getState().trialMessage || 'The trial could not be started.');
             }
             break;
           }
@@ -5020,11 +4998,6 @@ export default function App() {
           isOpen={isChangelogModalOpen}
           onClose={handleCloseChangelog}
           currentVersion={currentVersion}
-        />
-
-        <ReleaseTrialExtensionNotice
-          changelogReady={changelogReady && licenseInitialized}
-          changelogOpen={isChangelogModalOpen}
         />
 
         <TrialExtensionModal

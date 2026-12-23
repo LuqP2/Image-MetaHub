@@ -3,6 +3,9 @@
   "name": "image-metahub-license-server",
   "main": "src/worker.js",
   "compatibility_date": "2026-08-13",
+  "ratelimits": [
+    { "name": "TRIAL_RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } }
+  ],
   "d1_databases": [
     {
       "binding": "DB",
