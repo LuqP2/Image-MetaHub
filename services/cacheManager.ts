@@ -71,6 +71,8 @@ export interface CacheEntry {
   tombstoneCount?: number;
 }
 
+type CacheSummary = Omit<CacheEntry, 'metadata'> & { metadata?: CacheImageMetadata[] };
+
 export interface CacheDiff {
   newAndModifiedFiles: { name: string; lastModified: number; size?: number; type?: string; birthtimeMs?: number; contentModifiedMs?: number }[];
   deletedFileIds: string[];
@@ -703,7 +705,7 @@ class CacheManager {
   async getCacheSummary(
     directoryPath: string,
     scanSubfolders: boolean,
-  ): Promise<Pick<CacheEntry, 'id' | 'directoryPath' | 'directoryName' | 'lastScan' | 'imageCount' | 'chunkCount' | 'cacheSchemaVersion' | 'parserVersion' | 'tombstoneCount' | 'tombstoneIds' | 'missingChunks' | 'chunkFiles' | 'manifestVersion'> & { metadata?: CacheImageMetadata[] } | null> {
+  ): Promise<CacheSummary | null> {
     if (!this.isElectron) return null;
 
     const cacheId = `${directoryPath}-${scanSubfolders ? 'recursive' : 'flat'}`;
@@ -760,33 +762,17 @@ class CacheManager {
   async iterateCachedMetadata(
     directoryPath: string,
     scanSubfolders: boolean,
-    onChunk: (chunk: CacheImageMetadata[]) => void | Promise<void>
+    onChunk: (chunk: CacheImageMetadata[]) => void | Promise<void>,
+    manifest?: CacheSummary
   ): Promise<boolean> {
     if (!this.isElectron) return false;
 
     const cacheId = `${directoryPath}-${scanSubfolders ? 'recursive' : 'flat'}`;
-    const summaryFn = window.electronAPI.getCacheSummary ?? window.electronAPI.getCachedData;
     const start = performance.now();
-    const result = await summaryFn(cacheId);
-
-    if (!result.success || !result.data) {
-      if (!result.success) {
-        console.error('Failed to iterate cached metadata:', result.error);
-      }
-      logCachePerf(result.success ? 'iterate-cached-metadata:miss' : 'iterate-cached-metadata:error', {
-        cacheId,
-        durationMs: toFixedMs(performance.now() - start),
-      });
-      return false;
-    }
+    const summary = manifest ?? await this.getCacheSummary(directoryPath, scanSubfolders);
+    if (!summary) return false;
 
     await loadAutoTagGeneration().catch(error => console.warn('Could not read auto-tag generation:', error));
-    const summary = result.data;
-    if (!canReadMetadataCache(summary)) {
-      console.warn('Unsupported metadata cache format', cacheId, summary.cacheSchemaVersion);
-      return false;
-    }
-
     const tombstoned = await this.readValidCacheTombstones(cacheId, summary);
     const keepEntry = tombstoned
       ? (entry: CacheImageMetadata) => !tombstoned.has(entry.id)
@@ -794,7 +780,7 @@ class CacheManager {
 
     if (Array.isArray(summary.metadata) && summary.metadata.length > 0) {
       const entries = keepEntry ? summary.metadata.filter(keepEntry) : summary.metadata;
-      await onChunk(compactCacheMetadataEntries(entries, summary.parserVersion).map(discardClearedAutoTags));
+      await onChunk(entries.map(discardClearedAutoTags));
       logCachePerf('iterate-cached-metadata:inline-complete', {
         cacheId,
         records: entries.length,
@@ -2131,7 +2117,7 @@ async replaceCachedImages(
     if (options.hydrated && options.hydrated.version === cachedSummary.manifestVersion && !needsCacheRepair) {
       await compare(options.hydrated.images);
     } else {
-      const complete = await this.iterateCachedMetadata(directoryPath, scanSubfolders, compare);
+      const complete = await this.iterateCachedMetadata(directoryPath, scanSubfolders, compare, cachedSummary);
       needsCacheRepair ||= !complete;
     }
     const iterateMs = performance.now() - iterateStart;

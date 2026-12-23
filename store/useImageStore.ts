@@ -1,5 +1,5 @@
 import { LIBRARY_CLUSTER_SNAPSHOT_KEY } from '../utils/smartLibraryClusterState';
-import { currentAutoTagGeneration, discardClearedAutoTags, loadAutoTagGeneration } from '../services/autoTagGeneration';
+import { currentAutoTagGeneration, discardClearedAutoTags, loadAutoTagGeneration, suppressAutoTags } from '../services/autoTagGeneration';
 import { getLibraryNotesText, toLazyLibraryQueryImage } from '../services/libraryQuery/dataset';
 import { createLibraryComparator } from '../services/libraryQuery/execute';
 import { captureWorkerCriteria } from '../services/libraryQuery/storeAdapter';
@@ -2488,7 +2488,7 @@ export const useImageStore = create<ImageState>((set, get) => {
         return clearAutoTagsInFlight;
     };
 
-    const editAutoTags = (edit: (image: IndexedImage) => string[] | undefined) => {
+    const editAutoTags = (edit: (image: IndexedImage) => string[] | undefined, persistInCache = true) => {
         const changedByDirectory = new Map<string, IndexedImage[]>();
         set(state => {
             let changed = false;
@@ -2497,7 +2497,7 @@ export const useImageStore = create<ImageState>((set, get) => {
                 if (!autoTags) return image;
                 changed = true;
                 const updated = { ...image, autoTags };
-                if (image.directoryId) {
+                if (persistInCache && image.directoryId) {
                     const batch = changedByDirectory.get(image.directoryId) ?? [];
                     batch.push(updated);
                     changedByDirectory.set(image.directoryId, batch);
@@ -4099,12 +4099,12 @@ export const useImageStore = create<ImageState>((set, get) => {
                                     return img;
                                 }
                                 const tags = tagMap.get(img.id) ?? [];
-                                return {
+                                return discardClearedAutoTags({
                                     ...img,
                                     autoTags: tags,
                                     autoTagsGeneratedAt: generatedAt,
                                     autoTagsGeneration: generation,
-                                };
+                                });
                             });
 
                             const updatedImages = updateList(state.images);
@@ -4500,7 +4500,23 @@ export const useImageStore = create<ImageState>((set, get) => {
         },
 
         removeAutoTagFromImage: (imageId, tag) => {
-            editAutoTags(image => image.id === imageId ? withoutAutoTag(image, tag) : undefined);
+            const edit = (image: IndexedImage) => image.id === imageId ? withoutAutoTag(image, tag) : undefined;
+            if (!window.electronAPI?.libraryPersonalRecords) {
+                editAutoTags(edit);
+                return;
+            }
+            const current = get().images.find(image => image.id === imageId);
+            const removed = (current?.autoTags ?? []).filter(value => tag === undefined || value === tag);
+            if (!removed.length) return;
+            void suppressAutoTags(imageId, removed).then(() => {
+                editAutoTags(image => {
+                    if (image.id !== imageId || !image.autoTags) return;
+                    return image.autoTags.filter(value => !removed.includes(value));
+                }, false);
+            }).catch(error => {
+                console.warn('Could not save auto-tag removal:', error);
+                set({ error: 'Failed to save auto-tag changes.' });
+            });
         },
 
         removeAutoTags: (tag) => {
