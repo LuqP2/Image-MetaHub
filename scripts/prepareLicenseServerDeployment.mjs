@@ -103,6 +103,11 @@ export async function prepareLicenseServerDeployment({ env = process.env, output
     name: 'image-metahub-license-server',
     main: 'src/worker.js',
     compatibility_date: '2026-08-13',
+    ratelimits: [{
+      name: 'TRIAL_RATE_LIMITER',
+      namespace_id: '1001',
+      simple: { limit: 20, period: 60 },
+    }],
     d1_databases: [{
       binding: 'DB',
       database_name: 'image-metahub-licenses',
@@ -112,6 +117,7 @@ export async function prepareLicenseServerDeployment({ env = process.env, output
     vars: {
       LICENSE_SIGNING_PUBLIC_KEY: env.LICENSE_SIGNING_PUBLIC_KEY,
       STRIPE_LIVEMODE: 'true',
+      TRIAL_CAMPAIGNS: env.TRIAL_CAMPAIGNS || '[]',
       STRIPE_ACCOUNT_ID: env.STRIPE_ACCOUNT_ID,
       STRIPE_SUBSCRIPTION_PRODUCT_ID: env.STRIPE_SUBSCRIPTION_PRODUCT_ID,
       STRIPE_MONTHLY_PRICE_ID: env.STRIPE_MONTHLY_PRICE_ID,

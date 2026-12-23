@@ -22,11 +22,14 @@ describe('extra trial offer', () => {
   });
 
   beforeEach(() => {
+    Object.defineProperty(window, 'electronAPI', { configurable: true, value: {
+      redeemTrial: vi.fn(async () => ({ success: true, status: { state: 'active', issuedAt: Date.now(), expiresAt: Date.now() + 259200000 } })),
+    } });
     localStorage.clear();
     useSettingsStore.getState().resetState();
-    useLicenseStore.setState({ initialized: true, trialAvailable: true, licenseStatus: 'expired', trialActivated: true, trialStartDate: Date.now() - 20 * 86400000, trialExtensionStartDate: null, licenseMessage: null });
+    useLicenseStore.setState({ initialized: true, licenseStatus: 'expired', trial: { state: 'expired', issuedAt: 1, expiresAt: 2, campaignId: 'release-a' }, trialMessage: null });
   });
-  afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); Reflect.deleteProperty(window, 'electronAPI'); });
 
   it('keeps the trial expired until the user explicitly activates the offer', async () => {
     render(<TrialExtensionModal isOpen onClose={() => {}} />);
@@ -40,12 +43,12 @@ describe('extra trial offer', () => {
   it('closing the offer does not consume the extension', () => {
     render(<TrialExtensionModal isOpen onClose={() => {}} />);
     fireEvent.click(screen.getByRole('button', { name: 'Maybe later' }));
-    expect(useLicenseStore.getState().trialExtensionStartDate).toBeNull();
+    expect(window.electronAPI.redeemTrial).not.toHaveBeenCalled();
     expect(useLicenseStore.getState().licenseStatus).toBe('expired');
   });
 
   it('does not show an already-used extension', () => {
-    useLicenseStore.setState({ trialExtensionStartDate: Date.now() - 10 * 86400000 });
+    useLicenseStore.setState({ trial: { state: 'expired', issuedAt: 1, expiresAt: 2 } });
     render(<TrialExtensionModal isOpen onClose={() => {}} />);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -62,7 +65,7 @@ describe('extra trial offer', () => {
     expect(screen.getByRole('dialog')).toBeTruthy();
     expect(screen.getByText('Workspace suspended')).toBeTruthy();
     act(() => {
-      useLicenseStore.setState({ licenseStatus, trialExtensionStartDate: licenseStatus === 'trial' ? Date.now() : null });
+      useLicenseStore.setState({ licenseStatus, trial: { state: 'active', issuedAt: 1, expiresAt: Date.now() + 259200000 } });
     });
     await waitFor(() => expect(screen.getByText('Workspace active')).toBeTruthy());
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -70,7 +73,7 @@ describe('extra trial offer', () => {
 
   it('keeps an activation failure visible after the button becomes available again', async () => {
     vi.spyOn(useLicenseStore.getState(), 'activateTrialExtension').mockResolvedValue(false);
-    useLicenseStore.setState({ licenseMessage: 'Could not save the trial.' });
+    useLicenseStore.setState({ trialMessage: 'Could not save the trial.' });
     render(<TrialExtensionModal isOpen onClose={() => {}} />);
     fireEvent.click(screen.getByRole('button', { name: 'Activate 3 extra trial days' }));
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Could not save the trial.'));

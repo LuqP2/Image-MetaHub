@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url';
 import { assertDistinctExportFile, resolveExportDestination, validateExportExtension } from './electron/exportDestination.mjs';
 import { createBoardExternalAccess } from './electron/boardExternalAccess.mjs';
 const boardExternalAccess = createBoardExternalAccess();
@@ -19,7 +20,7 @@ const writeAtomicCacheChunk = createAtomicCacheChunkWriter();
 const enrichmentMemoryDiagnosticsEnabled = process.env.IMH_ENRICHMENT_MEMORY_DIAGNOSTICS === '1';
 import { comfyTextRuntime } from './services/comfyTextRuntime.mjs';
 import { installComfyTextDrop } from './services/comfyTextDrop.mjs';
-const { app, BrowserWindow, shell, dialog, ipcMain, nativeTheme, Menu, nativeImage, screen, protocol, WebContentsView, safeStorage } = electron;
+const { app, BrowserWindow, shell, dialog, ipcMain, nativeTheme, Menu, nativeImage, screen, powerMonitor, protocol, WebContentsView, safeStorage } = electron;
 // console.log('📦 Loaded electron module');
 
 import electronUpdater from 'electron-updater';
@@ -92,7 +93,8 @@ import {
   permanentlyDeleteGrantedFiles,
   requestPermanentDeleteConfirmation,
 } from './electron/permanentDeletePolicy.mjs';
-import { applyReleaseTrialExtension, DAY_MS, TRIAL_DURATION_DAYS, TRIAL_EXTENSION_RELEASE } from './utils/trialPeriod.mjs';
+import { createTrialManager } from './electron/trialManager.mjs';
+import { isCampaignId } from './utils/trialCertificate.mjs';
 import { resolvePortableRuntime } from './utils/portableRuntime.mjs';
 import { buildDetachedViewerLoadTarget, buildDetachedViewerUrl } from './utils/detachedViewerUrl.mjs';
 import { getViewerLoadErrorDetails } from './utils/viewerLoadDiagnostics.mjs';
@@ -732,6 +734,10 @@ const boardCloseCoordinator = createBoardCloseCoordinator({
 let disposeMainWindowRecovery = null;
 let rendererRecoveryState = null;
 let licenseManager;
+let trialManager;
+let trialTick;
+let trialQuitFlushed = false;
+let trialQuitFlushing = false;
 let provenanceRepositoryLifecycle;
 let stableIdentityIndexer;
 let stableIdentityFileOperationCoordinator;
@@ -1089,22 +1095,6 @@ function mergeSettingsUpdate(currentSettings, newSettings) {
     nextSettings.detachedImageViewerWindowState = currentSettings.detachedImageViewerWindowState;
   } else {
     delete nextSettings.detachedImageViewerWindowState;
-  }
-
-  // Trial extension records are owned by main and survive stale renderer writes.
-  const currentLicense = currentSettings?.license;
-  const releaseTrial = currentLicense?.trialRelease023;
-  if (releaseTrial?.grantedAt || (newSettings?.license && typeof newSettings.license === 'object')) {
-    nextSettings.license = {
-      ...currentLicense,
-      ...newSettings.license,
-      trialExtensionStartDate: currentLicense?.trialExtensionStartDate ?? null,
-      trialRelease023: releaseTrial ?? null,
-      ...(releaseTrial?.grantedAt ? {
-        trialActivated: currentLicense.trialActivated,
-        trialStartDate: currentLicense.trialStartDate,
-      } : {}),
-    };
   }
 
   if (
@@ -3758,7 +3748,19 @@ app.whenReady().then(async () => {
     appVersion: app.getVersion(),
     platform: process.platform,
   });
-  const initialLicenseStatus = await licenseManager.initialize();
+  await licenseManager.initialize();
+  trialManager = createTrialManager({
+    userDataPath: app.getPath('userData'),
+    serverUrl: licenseRuntimeConfig.serverUrl,
+    publicKey: licenseRuntimeConfig.publicKey,
+    onChange: (status) => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (!window.isDestroyed() && isTrialRenderer(window.webContents.mainFrame)) {
+          window.webContents.send('trial:changed', status);
+        }
+      }
+    },
+  });
   if (app.isPackaged && process.env.IMH_PACKAGED_METADATA_MIGRATION_SMOKE_ROOT) {
     try {
       const { runMetadataMigrationPackagedSmoke } = await import('./electron/metadataMigrationPackagedSmoke.mjs');
@@ -3777,19 +3779,6 @@ app.whenReady().then(async () => {
     }
     return;
   }
-  if (app.getVersion() === TRIAL_EXTENSION_RELEASE && !desktopRuntime.isPortable) {
-    try {
-      await queueSettingsUpdate((settings) => applyReleaseTrialExtension(settings, {
-        version: app.getVersion(),
-        isPortable: desktopRuntime.isPortable,
-        authorized: initialLicenseStatus.authorized,
-        now: Date.now(),
-      }));
-    } catch (error) {
-      console.error('Failed to save the 0.23.0 trial extension:', error);
-    }
-  }
-
   // Listen for theme changes and notify renderer
   nativeTheme.on('updated', () => {
     const themePayload = {
@@ -3848,137 +3837,40 @@ app.whenReady().then(async () => {
   screen.on('display-removed', ensureModelInspectorOnScreen);
   screen.on('display-metrics-changed', ensureModelInspectorOnScreen);
   
+  powerMonitor.on('resume', () => void trialManager.status());
+  trialTick = setInterval(() => void trialManager.status(), 30_000);
   await createWindow(startupDirectory);
   await runPackagedDetachedViewerSmokeTest();
 });
 
-function setupLicenseHandlers() {
-  ipcMain.handle('trial:dismiss-release-extension-notice', async (event) => {
-    try {
-      await queueSettingsUpdate((settings) => {
-        const extension = settings.license?.trialRelease023;
-        if (!extension?.grantedAt || extension.noticeDismissed) return settings;
-        return {
-          ...settings,
-          license: {
-            ...settings.license,
-            trialRelease023: { ...extension, noticeDismissed: true },
-          },
-        };
-      });
-      broadcastSettingsUpdated(event.sender);
-      return { success: true };
-    } catch (error) {
-      return { success: false, error: error?.message || 'The trial notice dismissal could not be saved.' };
-    }
-  });
+function isTrialRenderer(frame) {
+  if (!frame) return false;
+  try {
+    const url = new URL(frame.url);
+    if (isDev && url.origin === 'http://localhost:5173') return true;
+    url.hash = '';
+    url.search = '';
+    return url.href === pathToFileURL(path.join(__dirname, 'dist', 'index.html')).href;
+  } catch {
+    return false;
+  }
+}
 
-  ipcMain.handle('trial:extend', async (event) => {
-    try {
-      if (desktopRuntime.isPortable) {
-        return { success: false, trialExtensionStartDate: null, error: 'The free trial is not available in the Portable edition.' };
+function setupLicenseHandlers() {
+  const authorized = event => event.senderFrame === event.sender.mainFrame
+    && isTrialRenderer(event.senderFrame);
+  ipcMain.handle('trial:status', event => authorized(event) ? trialManager.status() : { state: 'recovery_required' });
+  for (const action of ['activate', 'recover', 'redeem']) {
+    ipcMain.handle('trial:' + action, async (event, campaignId) => {
+      if (!authorized(event) || (action === 'redeem' ? !isCampaignId(campaignId) : campaignId !== undefined)) {
+        return { success: false, error: 'Invalid trial request.' };
       }
       if ((await licenseManager.getStatus()).authorized) {
-        return { success: false, trialExtensionStartDate: null, error: 'A paid license is already active.' };
+        return { success: false, error: 'A paid license is already active.' };
       }
-      let trialExtensionStartDate = null;
-      await queueSettingsUpdate((currentSettings) => {
-        const license = currentSettings?.license ?? {};
-        const startDate = Number(license.trialStartDate);
-        const now = Date.now();
-        if (license.trialExtensionStartDate || license.trialRelease023?.grantedAt || license.trialActivated !== true
-          || !Number.isFinite(startDate) || startDate <= 0 || now <= startDate + TRIAL_DURATION_DAYS * DAY_MS) {
-          throw new Error('The extra trial is only available once, after your original trial ends.');
-        }
-        trialExtensionStartDate = now;
-        return {
-          ...currentSettings,
-          license: {
-            ...license,
-            trialExtensionStartDate,
-            licenseStatus: 'trial',
-            trialExpiredNoticeDismissed: false,
-            migrationResetApplied: true,
-            expiredTrialResetApplied: true,
-            nextReleaseTrialResetApplied: true,
-            trialDurationV2ResetApplied: true,
-          },
-        };
-      });
-      broadcastSettingsUpdated(event.sender);
-      return { success: true, trialExtensionStartDate };
-    } catch (error) {
-      return { success: false, trialExtensionStartDate: null, error: error?.message || 'The extra trial could not be saved.' };
-    }
-  });
-  ipcMain.handle('trial:activate', async (event) => {
-    try {
-      if (desktopRuntime.isPortable) {
-        return {
-          success: false,
-          activated: false,
-          trialStartDate: null,
-          error: 'The free trial is not available in the Portable edition. Activate a license key to unlock Pro.',
-        };
-      }
-
-      const authorityStatus = await licenseManager.getStatus();
-      if (authorityStatus.authorized) {
-        return {
-          success: false,
-          activated: false,
-          trialStartDate: null,
-          error: 'A paid license is already active.',
-        };
-      }
-
-      let activated = false;
-      let trialStartDate = null;
-      await queueSettingsUpdate((currentSettings) => {
-        const currentLicense = currentSettings?.license && typeof currentSettings.license === 'object'
-          ? currentSettings.license
-          : {};
-        const persistedTrialStartDate = Number(currentLicense.trialStartDate);
-        const hasExistingTrial = currentLicense.trialActivated === true
-          && Number.isFinite(persistedTrialStartDate)
-          && persistedTrialStartDate > 0;
-        trialStartDate = hasExistingTrial ? persistedTrialStartDate : Date.now();
-        activated = !hasExistingTrial;
-
-        return {
-          ...currentSettings,
-          license: {
-            ...currentLicense,
-            migrationResetApplied: true,
-            expiredTrialResetApplied: true,
-            nextReleaseTrialResetApplied: true,
-            trialDurationV2ResetApplied: true,
-            trialStartDate,
-            trialActivated: true,
-            licenseStatus: 'trial',
-            trialExpiredNoticeDismissed: false,
-          },
-        };
-      });
-
-      // The source renderer receives the canonical result below; every other
-      // renderer rehydrates from the settings just committed by the main process.
-      broadcastSettingsUpdated(event.sender);
-      return {
-        success: true,
-        activated,
-        trialStartDate,
-      };
-    } catch (error) {
-      console.error('Failed to activate trial:', error);
-      return {
-        success: false,
-        activated: false,
-        trialStartDate: null,
-        error: 'The trial state could not be saved.',
-      };
-    }
-  });
+      return trialManager.request(action, campaignId);
+    });
+  }
   ipcMain.handle('license:get-status', () => licenseManager.getStatus());
   ipcMain.handle('license:activate', (_event, { key, email } = {}) => licenseManager.activate(key, email));
   ipcMain.handle('license:refresh', () => licenseManager.refresh());
@@ -9286,6 +9178,18 @@ app.on('before-quit', event => {
     return;
   }
   resumingQuitAfterViewerPlacement = false;
+  if (trialManager && !trialQuitFlushed) {
+    event.preventDefault();
+    if (!trialQuitFlushing) {
+      trialQuitFlushing = true;
+      clearInterval(trialTick);
+      void trialManager.status().finally(() => {
+        trialQuitFlushed = true;
+        app.quit();
+      });
+    }
+    return;
+  }
   appIsQuitting = true;
   disposeMainWindowRecovery?.();
   // Stop all file watchers before quitting

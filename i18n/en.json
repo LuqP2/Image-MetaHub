@@ -1,4 +1,7 @@
 {
+  "licensing.trial.connection": "Internet is required for this action. Trial access works offline afterward.",
+  "licensing.trial.recover": "Recover trial",
+  "licensing.trial.clock": "Correct your system clock to resume the trial.",
   "settings.appearance.appearance": "Appearance",
   "settings.appearance.availableThemes": "Available themes",
   "settings.appearance.chooseTheAppThemeAndMotionPreferences": "Choose the app theme and motion preferences.",

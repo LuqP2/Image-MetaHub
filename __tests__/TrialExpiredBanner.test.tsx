@@ -14,14 +14,15 @@ const setLicense = (
 ) => {
   useLicenseStore.setState({
     initialized: true,
-    migrationResetApplied: true,
-    expiredTrialResetApplied: true,
-    nextReleaseTrialResetApplied: true,
-    trialDurationV2ResetApplied: true,
-    trialAvailable: true,
-    trialStartDate: null,
-    trialActivated: licenseStatus === 'expired' || licenseStatus === 'trial',
+
+
+
+
+
+
+
     licenseStatus,
+    trial: licenseStatus === 'expired' ? { state: 'expired', issuedAt: 1, expiresAt: 2 } : { state: 'available' },
     licenseKey: null,
     licenseEmail: null,
     trialExpiredNoticeDismissed: false,
@@ -128,10 +129,4 @@ describe('TrialExpiredBanner', () => {
     expect(screen.queryByText(bannerText)).toBeNull();
   });
 
-  it('re-arms the notice when a new trial is activated', () => {
-    setLicense('expired', { trialExpiredNoticeDismissed: true, trialActivated: false });
-
-    useLicenseStore.getState().activateTrial();
-    expect(useLicenseStore.getState().trialExpiredNoticeDismissed).toBe(false);
-  });
 });

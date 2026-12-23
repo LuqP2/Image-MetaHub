@@ -128,7 +128,7 @@ If Pro or a trial expires, existing prompt blocks and templates remain readable,
 
 Your library, prompts, tags, and metadata stay on your machine. Browsing and indexing work locally, with no cloud sync or outbound telemetry. Local Visual Search also works offline after its optional model is downloaded.
 
-Network access is used for updates, services you connect to, and optional actions such as Civitai/Hugging Face lookups, model monitoring, and downloads. Pro licenses are verified locally.
+Network access is used for updates, services you connect to, and optional actions such as Civitai/Hugging Face lookups, model monitoring, and downloads. Pro licenses are verified locally. Starting or recovering a Pro trial, or claiming a trial offer, sends an app-specific machine hash to the license server to keep the original trial dates. The raw machine identifier stays on your device. Trial checks after that work offline.
 
 ## Help and development
 

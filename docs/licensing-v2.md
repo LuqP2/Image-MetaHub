@@ -4,6 +4,20 @@ Image MetaHub v0.19+ uses a Cloudflare Worker backed by D1 as the authority for 
 
 This repository prepares code and operator tooling only. It does not create or deploy Cloudflare resources, configure production values, change Stripe, or reissue real customer licenses.
 
+## Pro trial
+
+The first release with signed trials ends existing local trials. Free users can click to start a new seven-day trial, including users whose old trial expired. The new trial uses the same expiry on Windows Setup and Portable. The macOS and Linux releases use the same service and eligibility rules. Paid licenses retain priority.
+
+The trial sends a persistent, app-specific pseudonymous machine hash over HTTPS when the user clicks Start, Recover, or Redeem. The operating-system identifier stays in the Electron main process. The trial request contains no account, email, or library data. The Worker applies an IP-based request limit and stores the machine hash and trial dates in D1 so reinstallation and switching editions preserve the original period. An operating-system reinstall can change the underlying identifier.
+
+The app verifies the signed certificate locally on startup, during use, and on resume. Portable data lives in `ImageMetaHubData/trial-v1.json`. The system clock must stay within five minutes of the highest recorded time. A larger backward change suspends the trial until the clock is corrected or the user recovers online. The expiration stays fixed. A complete rollback of both local files and the system clock is a limit of offline verification.
+
+### Operating campaigns
+
+The production Worker starts with no campaign. For a release offer, set the `TRIAL_CAMPAIGNS` variable in the `license-server-production` GitHub environment to a JSON array of objects with unique `id`, `opens_at`, and `closes_at`. Use UTC epoch milliseconds. Put the same entries in `utils/trialCampaigns.mjs` for the release so the app can present offers locally. Keep the ID stable if adjusting its dates. The Worker authorizes new claims only during the campaign when all previous trial periods have expired. Each claim lasts 72 hours from redemption, including when the campaign closes sooner.
+
+Apply additive migration `0003_trials.sql` and deploy the Worker before distributing the desktop release. Verify activation, recovery and licensing compatibility in a controlled environment. Preserve the trial tables when rolling back a release. Removing an offer from the current campaign list leaves existing claims recoverable.
+
 ## Components and trust boundaries
 
 - `packages/license-server/` contains the Worker, D1 repository, entitlement service, schema, and tests.

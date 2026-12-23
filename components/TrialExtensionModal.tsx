@@ -43,7 +43,7 @@ const TrialExtensionModal: React.FC<TrialExtensionModalProps> = ({ isOpen, onClo
       if (await useLicenseStore.getState().activateTrialExtension()) {
         onClose();
       } else {
-        setError(useLicenseStore.getState().licenseMessage || '');
+        setError(useLicenseStore.getState().trialMessage || '');
       }
     } catch {
       setError('');
@@ -61,7 +61,7 @@ const TrialExtensionModal: React.FC<TrialExtensionModalProps> = ({ isOpen, onClo
         <Sparkles size={28} className="mb-4 text-accent" />
         <h2 id="trial-extension-title" className="text-xl font-semibold text-white">{t('licensing.extraTitle', { days: TRIAL_EXTENSION_DAYS })}</h2>
         <p className="mt-3 text-sm leading-relaxed text-gray-300">{t('licensing.extraBody', { days: TRIAL_EXTENSION_DAYS })}</p>
-        <p className="mt-2 text-sm text-gray-400">{t('licensing.extraHelp')}</p>
+        <p className="mt-2 text-sm text-gray-400">{t('licensing.trial.connection')}</p>
         {error !== null && <p role="alert" className="mt-4 text-sm text-red-400">{!error || error === 'The extra trial could not be started.' || error === 'The extra trial could not be started. Please try again.' ? t('licensing.extraFailed') : error}</p>}
         <button type="button" onClick={() => void activate()} disabled={isActivating} autoFocus className="mt-6 w-full rounded-lg bg-accent px-4 py-2.5 text-sm font-semibold text-white hover:bg-accent-strong disabled:opacity-50">
           {isActivating ? t('licensing.activating') : t('shell.extendTrial', { days: TRIAL_EXTENSION_DAYS })}
