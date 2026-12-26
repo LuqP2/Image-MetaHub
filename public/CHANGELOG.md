@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.25.0] - [2026-12-27]
+
+### Added
+
+- **Library Activity**: See which folders are queued, follow indexing progress, and retry failed folders individually. Pause and resume background indexing from the Library.
+- **Library Backups**: Create and restore local backups from Settings → Library. Backups cover Library data such as annotations, metadata edits, and automation rules.
+
+### Improved
+
+- **Resumable Library Storage Upgrade**: Existing Library data moves to SQLite in batches and resumes where it left off if interrupted. You can keep browsing and searching while Library data edits are temporarily paused.
+- **Library Startup**: Previously indexed folders load from cache while the app checks for file changes in the background. Large libraries use a lighter check when the existing cache can be reused.
+- **Remember Expanded Library Folders**: The Library restores expanded folders and subfolders when you reopen the app. Newly indexed folders start collapsed.
+
+### Changed
+
+- **Unified 7-Day Pro Trial**: Start a seven-day Pro trial on Windows, macOS, or Linux. Windows Setup and Portable share the same trial and expiration on the same machine. Internet access is required to start or recover the trial, and trial access works offline afterward. This update replaces the previous local trial, so Free users can start a new seven-day trial even if their previous trial expired. Existing paid licenses remain valid.
+
+### Fixed
+
+- **Library Cache Recovery**: Cache rebuilds preserve Library annotations and metadata edits. Startup checks also preserve cached entries when the app cannot verify that their files were deleted.
+- **Auto-Tag Removal**: Auto-tags you remove stay removed when you rename, move, or copy a file through the app.
+- **Detached Viewer Metadata Editing**: Restored the ability to edit an image's metadata overrides from a detached viewer.
+
 ## [0.24.2] - [2026-12-14]
 
 ### Added

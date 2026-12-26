@@ -3401,7 +3401,7 @@ async function createWindow(startupDirectory = null) {
     mainWindow.setTitle(`Image MetaHub v${appVersion}`);
   } catch {
     // Fallback if app.getVersion is not available
-    mainWindow.setTitle('Image MetaHub v0.24.2');
+    mainWindow.setTitle('Image MetaHub v0.25.0');
   }
 
   // Use the same renderer URL for loading and sender validation.
