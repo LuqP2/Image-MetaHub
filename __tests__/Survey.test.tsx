@@ -87,9 +87,9 @@ describe('voluntary survey', () => {
     click('Back');
     expect(button('Recover prompts & settings').getAttribute('aria-pressed')).toBe('true');
     click('Skip');
-    click('Personal creative projects');
-    click('Professional or client work');
-    expect(button('Personal creative projects').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(checkbox('Personal creative projects'));
+    fireEvent.click(checkbox('Professional or client work'));
+    expect(checkbox('Personal creative projects').checked).toBe(true);
     click('Back');
     tick();
     expect(screen.getByText('1 of 8')).toBeTruthy();
@@ -110,23 +110,26 @@ describe('voluntary survey', () => {
     render(<Harness finished={finished} />);
     await init();
     click('Recover prompts & settings');
-    click('Something else');
-    tick();
+    fireEvent.click(checkbox('Something else'));
+    click('Continue');
     for (let index = 0; index < 6; index++) click('Skip');
     expect(heading().textContent).toBe('Review your answers');
     expect(screen.getAllByRole('listitem')).toHaveLength(8);
-    expect(screen.getByText(/Free profile, app version 0.24.2, operating system Windows, and language en/)).toBeTruthy();
+    expect(screen.getByText('Anonymous feedback · What gets sent?')).toBeTruthy();
+    expect(screen.getByText(/access tier \(Free\), app version \(0.24.2\)/)).toBeTruthy();
     expect(screen.queryByRole('textbox', { name: 'Add details' })).toBeNull();
     click('Add details');
     fireEvent.change(screen.getByRole('textbox', { name: 'Add details' }), { target: { value: 'Synthetic detail' } });
-    click(/Edit Which best describes/);
-    click('Professional or client work');
-    tick();
+    click(/Edit Which of these describe/);
+    fireEvent.click(checkbox('Something else'));
+    fireEvent.click(checkbox('Professional or client work'));
+    click('Continue');
     expect(heading().textContent).toBe('Review your answers');
     expect(screen.queryByRole('textbox', { name: 'Add details' })).toBeNull();
-    click(/Edit Which best describes/);
-    click('Something else');
-    tick();
+    click(/Edit Which of these describe/);
+    fireEvent.click(checkbox('Professional or client work'));
+    fireEvent.click(checkbox('Something else'));
+    click('Continue');
     click('Add details');
     const detail = screen.getByRole('textbox', { name: 'Add details' }) as HTMLInputElement;
     expect(detail.value).toBe('');
@@ -144,7 +147,7 @@ describe('voluntary survey', () => {
       submission_id: expect.stringMatching(/^[\da-f-]{36}$/i),
       locale: 'en', audience: 'free',
       answers: {
-        first_goal: 'recover', context: 'other', generators: null, previous_tool: null, discovery: null,
+        first_goal: 'recover', context: ['other'], generators: null, previous_tool: null, discovery: null,
         frequency: null, trial_barrier: null, pro_wish: null,
       },
       details: { 'context.other': '😀'.repeat(100) },
@@ -155,6 +158,26 @@ describe('voluntary survey', () => {
     expect(heading().textContent).toMatch(/^Thanks for taking the time/);
     expect(readSurveyState(localStorage)?.completed).toBe(true);
     expect(finished).toHaveBeenCalledOnce();
+  });
+
+  it('resumes local progress after reopening the app', async () => {
+    const first = render(<Harness />);
+    await init();
+    click('Recover prompts & settings');
+    fireEvent.click(checkbox('Personal creative projects'));
+    fireEvent.click(checkbox('Professional or client work'));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    first.unmount();
+
+    render(<Harness />);
+    await init();
+    act(() => menuOpen?.());
+    expect(screen.getByText('2 of 8')).toBeTruthy();
+    expect(checkbox('Personal creative projects').checked).toBe(true);
+    expect(checkbox('Professional or client work').checked).toBe(true);
+    click('Continue');
+    expect(screen.getByText('3 of 8')).toBeTruthy();
+    expect(submit).not.toHaveBeenCalled();
   });
 
   it('opens manually after dismissal and blocks a fully skipped survey', async () => {

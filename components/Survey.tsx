@@ -11,6 +11,7 @@ import {
   type SurveyQuestion, type SurveyResult, type SurveyTechnicalInfo, type SurveyTextQuestion,
 } from '../utils/surveyContract.mjs';
 import './Survey.css';
+import { saveSurveyProgress, type SurveyProgress } from '../utils/surveyProgress';
 
 const title = (t: Translate, id: SurveyQuestion) => t(`survey.question.${id}` as MessageKey);
 const option = (t: Translate, id: SurveyQuestion, value: string) => {
@@ -115,7 +116,7 @@ export function SurveyInvite({ audience, onChoose, onVisible, onDismiss, onAnswe
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
         <div>
           <h2 id="survey-invite-title" className="text-sm font-semibold">{title(t, 'first_goal')}</h2>
-          <p className="text-xs opacity-75">{t('survey.inviteHint')}</p>
+          <p className="text-xs opacity-75">{t('survey.inviteHint')} · {t('survey.anonymous')}</p>
         </div>
         <div className="flex flex-wrap gap-1 text-xs">
           {audience === 'pro' && <button type="button" className="ui-btn-ghost" onClick={onAnsweredByEmail}>{t('survey.answeredByEmail')}</button>}
@@ -133,24 +134,25 @@ export function SurveyInvite({ audience, onChoose, onVisible, onDismiss, onAnswe
   );
 }
 
-export function SurveyQuiz({ audience, info, firstChoice, onClose, onSuccess }: {
+export function SurveyQuiz({ audience, info, firstChoice, progress, onClose, onSuccess }: {
   audience: SurveyAudience;
   info: SurveyTechnicalInfo;
   firstChoice?: string;
+  progress?: SurveyProgress;
   onClose: () => void;
   onSuccess: () => void;
 }) {
   const { t, language } = useTranslation();
   const [locale] = useState(language);
-  const [step, setStep] = useState(firstChoice ? 1 : 0);
-  const [editing, setEditing] = useState(false);
-  const [answers, setAnswers] = useState<SurveyAnswers>(() => firstChoice ? { first_goal: firstChoice } : {});
-  const [details, setDetails] = useState<SurveyDetails>({});
-  const [comment, setComment] = useState('');
-  const [selection, setSelection] = useState<SurveyAnswer>(null);
+  const [step, setStep] = useState(progress?.step ?? (firstChoice ? 1 : 0));
+  const [editing, setEditing] = useState(progress?.editing ?? false);
+  const [answers, setAnswers] = useState<SurveyAnswers>(() => progress?.answers ?? (firstChoice ? { first_goal: firstChoice } : {}));
+  const [details, setDetails] = useState<SurveyDetails>(progress?.details ?? {});
+  const [comment, setComment] = useState(progress?.comment ?? '');
+  const [selection, setSelection] = useState<SurveyAnswer>(progress?.selection ?? null);
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<SurveyResult | null>(null);
-  const attempt = useRef<{ content: string; id: string } | null>(null);
+  const attempt = useRef<{ content: string; id: string } | null>(progress?.attempt ?? null);
   const inFlight = useRef(false);
   const timer = useRef<number | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -172,6 +174,11 @@ export function SurveyQuiz({ audience, info, firstChoice, onClose, onSuccess }: 
   }, []);
 
   const sent = result === 'success';
+  const savedSelection = exclusive || isTextQuestion(id) ? selection : null;
+  useEffect(() => {
+    if (!sent) saveSurveyProgress({ audience, step, editing, answers, details, comment,
+      selection: savedSelection, attempt: attempt.current });
+  }, [sent, audience, step, editing, answers, details, comment, savedSelection, sending]);
   useEffect(() => {
     heading.current?.focus();
     if (dialog.current) dialog.current.scrollTop = 0;
@@ -240,7 +247,10 @@ export function SurveyQuiz({ audience, info, firstChoice, onClose, onSuccess }: 
       const payload: SurveyDraft = { ...draft, submission_id: attempt.current.id };
       const outcome = await submit(payload);
       setResult(outcome);
-      if (outcome === 'success') onSuccess();
+      if (outcome === 'success') {
+        saveSurveyProgress(null);
+        onSuccess();
+      }
     } catch {
       setResult('unavailable');
     } finally {
@@ -329,12 +339,15 @@ export function SurveyQuiz({ audience, info, firstChoice, onClose, onSuccess }: 
             <p id="survey-comment-count" className="text-right text-xs tabular-nums">
               {t('survey.commentCount', { count: codePointCount(comment), limit: SURVEY_COMMENT_LIMIT })}
             </p>
-            <p className="text-sm opacity-80">{t('survey.privacy', {
+            <details className="text-sm">
+              <summary tabIndex={0} className="cursor-pointer font-medium">{t('survey.anonymous')} · {t('survey.dataIncluded')}</summary>
+              <p className="mt-1 opacity-80">{t('survey.privacy', {
               audience: t(`survey.audience.${audience}` as MessageKey),
               version: info.app_version,
               platform: t(`survey.platform.${info.platform}` as MessageKey),
               locale,
-            })}</p>
+              })}</p>
+            </details>
             {!canSend && <p className="text-sm opacity-80">{t('survey.oneRequired')}</p>}
             {(tooLarge || result) && <p role="alert" className="text-sm text-red-600 dark:text-red-300">
               {t(`survey.error.${tooLarge ? 'tooLarge' : result}` as MessageKey)}
@@ -349,6 +362,7 @@ export function SurveyQuiz({ audience, info, firstChoice, onClose, onSuccess }: 
         ) : (
           <>
             <div className="mt-3" key={id}>
+              {id === 'context' && <p className="mb-2 text-sm opacity-80">{t('survey.selectMultiple')}</p>}
               {isTextQuestion(id) ? (
                 <>
                   <p id="survey-text-privacy" className="text-sm opacity-80">{t('survey.avoidPersonalData')}</p>

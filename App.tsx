@@ -4203,6 +4203,10 @@ export default function App() {
       <div ref={globalHeaderRef} className="shrink-0" hidden={canvasUIHidden && !relatedImages}>
         <BrowserCompatibilityWarning />
         <Header
+          surveyFeedback={survey.info && survey.audience ? {
+            open: survey.open, discard: survey.discard, hasProgress: survey.hasProgress,
+            resumeHint: survey.resumeHint, completed: survey.completed,
+          } : undefined}
           workspaceToolbarRef={setComfyUIWorkspaceToolbarHost}
           onOpenSettings={() => handleOpenSettings()}
           onOpenLicense={handleOpenLicenseSettings}

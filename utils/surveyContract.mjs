@@ -200,6 +200,7 @@ const followUps = {
 
 export const surveyTextQuestions = ['pro_wish', 'change_needed'];
 export const surveyExclusiveOptions = {
+  context: [],
   generators: ['no_ai'],
   tried_features: ['never', 'unsure'],
 };
@@ -233,7 +234,8 @@ function isSurveyAnswer(question, answer) {
   }
   const choices = surveyOptions[question];
   const exclusive = surveyExclusiveOptions[question];
-  if (exclusive) {
+  // Accept the single-choice context sent by earlier v2 clients.
+  if (exclusive && !(question === 'context' && typeof answer === 'string')) {
     return Array.isArray(answer) && answer.length > 0 && answer.length <= choices.length
       && Array.from(answer).every(option => choices.includes(option))
       && new Set(answer).size === answer.length
