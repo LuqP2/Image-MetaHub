@@ -1,5 +1,6 @@
 {
   "name": "imh-survey-worker",
+  "workers_dev": true,
   "main": "src/worker.js",
   "compatibility_date": "2026-12-22",
   "observability": { "enabled": false },
@@ -7,7 +8,7 @@
     {
       "binding": "DB",
       "database_name": "imh-survey",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "d721302e-eb98-49b6-b476-b163b086d2f5",
       "migrations_dir": "migrations"
     }
   ],
