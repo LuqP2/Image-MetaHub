@@ -1,3 +1,4 @@
+import type { SurveyDraft, SurveyResult, SurveyTechnicalInfo } from './utils/surveyContract.mjs';
 import type {
   ImageMetadata as SharedImageMetadata,
   InvokeAIMetadata as SharedInvokeAIMetadata,
@@ -489,6 +490,9 @@ export type TrialActivationResult =
 export type LibraryView = 'library' | 'prompts' | 'explore' | 'models' | 'collections' | 'comfyui' | 'editor' | 'canvas';
 
 export interface ElectronAPI {
+  getSurveyInfo?: () => Promise<SurveyTechnicalInfo | null>;
+  submitSurvey?: (draft: SurveyDraft) => Promise<SurveyResult>;
+  onMenuOpenSurvey?: (callback: () => void) => () => void;
   comparison?: import('./services/comparisonContracts').ComparisonBridge;
   boardsPickExternalFile?: (input: string | { boardId: string; defaultPath?: string }) => Promise<import('./services/boards/types').BoardApiResult<string | null>>;
   boardsAuthorizeDroppedFile?: (boardId: string, file: File) => Promise<import('./services/boards/types').BoardApiResult<string>>;

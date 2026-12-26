@@ -8,6 +8,8 @@ type LicenseStatus = 'free' | 'trial' | 'expired' | 'pro' | 'lifetime';
 
 interface LicenseState {
   initialized: boolean;
+  licenseStatusKnown: boolean;
+  trialStatusKnown: boolean;
   licenseStatus: LicenseStatus;
   licenseKey: string | null;
   licenseEmail: string | null;
@@ -69,6 +71,7 @@ export const useLicenseStore = create<LicenseState>()(
       trialRevision++;
       set(state => ({
         trial,
+        trialStatusKnown: true,
         licenseStatus: hasPaidAccess(state.licenseStatus) ? state.licenseStatus : trialStatus(trial),
         ...(trial.state === 'active' ? { trialExpiredNoticeDismissed: false } : {}),
       }));
@@ -77,6 +80,7 @@ export const useLicenseStore = create<LicenseState>()(
       licenseRevision++;
       set(state => ({
         initialized: true,
+        licenseStatusKnown: !status.migrationRequired,
         licenseStatus: status.authorized ? status.licenseStatus : trialStatus(state.trial),
         licenseKey: null,
         licenseEmail: status.licenseEmail,
@@ -119,6 +123,8 @@ export const useLicenseStore = create<LicenseState>()(
 
     return {
       initialized: false,
+      licenseStatusKnown: false,
+      trialStatusKnown: false,
       licenseStatus: 'free',
       licenseKey: null,
       licenseEmail: null,
@@ -145,7 +151,7 @@ export const useLicenseStore = create<LicenseState>()(
             const status = await desktop()?.getLicenseStatus?.();
             if (status && revision === licenseRevision) applyLicenseStatus(status);
           } catch {
-            if (revision === licenseRevision) set({ licenseMessage: 'License status is temporarily unavailable.' });
+            if (revision === licenseRevision) set({ licenseStatusKnown: false, licenseMessage: 'License status is temporarily unavailable.' });
           }
         })()]);
         set({ initialized: true });
@@ -178,7 +184,7 @@ export const useLicenseStore = create<LicenseState>()(
       dismissTrialExpiredNotice: () => set({ trialExpiredNoticeDismissed: true }),
       _resetLicense: () => {
         if (process.env.NODE_ENV === 'development') {
-          set({ initialized: false, licenseStatus: 'free', licenseKey: null, licenseEmail: null,
+          set({ initialized: false, licenseStatusKnown: false, trialStatusKnown: false, licenseStatus: 'free', licenseKey: null, licenseEmail: null,
             licensePlan: null, licenseExpiresAt: null, licenseMessage: null, trial: initialTrial,
             trialMessage: null, trialExpiredNoticeDismissed: false });
         }

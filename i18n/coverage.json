@@ -404,5 +404,11 @@
       "components/boards/BoardRichText.tsx"
     ],
     "literalExceptions": []
+  },
+  "survey": {
+    "paths": [
+      "components/Survey.tsx"
+    ],
+    "literalExceptions": []
   }
 }

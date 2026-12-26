@@ -1,0 +1,17 @@
+{
+  "name": "imh-survey-worker",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-22",
+  "observability": { "enabled": false },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "imh-survey",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "ratelimits": [
+    { "name": "SURVEY_RATE_LIMITER", "namespace_id": "1002", "simple": { "limit": 5, "period": 60 } }
+  ]
+}
