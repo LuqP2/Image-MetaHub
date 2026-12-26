@@ -26,7 +26,7 @@ import { useFeatureAccess } from './hooks/useFeatureAccess';
 import { useTrialExpiryWatcher } from './hooks/useTrialExpiryWatcher';
 import { Directory, type LibraryView } from './types';
 import BoardReferenceSyncNotice from './components/boards/BoardReferenceSyncNotice';
-import { flushReferenceRemaps } from './services/boards/referenceSync';
+import { flushReferenceRemaps, useBoardReferenceSync } from './services/boards/referenceSync';
 
 const CanvasWorkspace = React.lazy(() => import('./components/CanvasWorkspace'));
 const AddToBoardDialog = React.lazy(() => import('./components/boards/AddToBoardDialog'));
@@ -43,6 +43,9 @@ import Toast from './components/Toast';
 import SettingsModal from './components/SettingsModal';
 import { OPEN_VISUAL_SEARCH_SETTINGS_EVENT } from './components/SemanticSearchBar';
 import VisualSearchOnboarding from './components/VisualSearchOnboarding';
+import { SurveyInvite, SurveyQuiz } from './components/Survey';
+import { useSurvey } from './hooks/useSurvey';
+import { captureSurveyInstall } from './utils/surveyEligibility';
 import ChangelogModal from './components/ChangelogModal';
 import TrialExtensionModal from './components/TrialExtensionModal';
 import UpdateNotificationModal, { type UpdateNotificationStatus } from './components/UpdateNotificationModal';
@@ -548,6 +551,9 @@ export default function App() {
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [isHotkeyHelpOpen, setIsHotkeyHelpOpen] = useState(false);
   const [isChangelogModalOpen, setIsChangelogModalOpen] = useState(false);
+  const [surveySettingsReady, setSurveySettingsReady] = useState(false);
+  const [surveyLicenseReady, setSurveyLicenseReady] = useState(false);
+  const surveyFocusFallback = useRef<HTMLElement>(null);
   const [isTrialExtensionModalOpen, setIsTrialExtensionModalOpen] = useState(false);
   const [updateModalState, setUpdateModalState] = useState<{
     isOpen: boolean;
@@ -897,6 +903,7 @@ export default function App() {
     closeProModal,
     isTrialActive,
     trialDaysRemaining,
+    showTrialExpiredNotice,
     canStartTrial,
     isExpired,
     isFree,
@@ -1058,6 +1065,7 @@ export default function App() {
 
       // 2. Check current status (defaults to free until user opts into trial)
       await licenseState.checkLicenseStatus();
+      setSurveyLicenseReady(true);
     };
 
     initializeLicense();
@@ -1663,6 +1671,10 @@ export default function App() {
 
       // Get the current lastViewedVersion from the store after rehydration
       const currentLastViewed = useSettingsStore.getState().lastViewedVersion;
+      if (window.electronAPI?.getSurveyInfo) {
+        captureSurveyInstall(window.localStorage, currentLastViewed);
+      }
+      setSurveySettingsReady(true);
 
       // Check if this is a new version since last view (or first run)
       if (currentLastViewed !== version) {
@@ -4028,23 +4040,31 @@ export default function App() {
   const hasVisibleInlineImageModal = openImageModalEntries.some(
     (modal) => modal.host === 'inline' && !modal.isMinimized
   );
-  const shouldShowEmbeddedComfyUIView =
-    libraryView === 'comfyui' &&
-    !isSettingsModalOpen &&
-    !isHotkeyHelpOpen &&
-    !isCommandPaletteOpen &&
-    !isChangelogModalOpen &&
-    !isTrialExtensionModalOpen &&
-    !updateModalState.isOpen &&
-    !isAnalyticsOpen &&
-    !isInlineComparisonOpen &&
-    !isBatchExportModalOpen &&
-    !isSaveFilteredCollectionModalOpen &&
-    !isA1111GenerateModalOpen &&
-    !isComfyUIGenerateModalOpen &&
-    !hasVisibleInlineImageModal &&
-    !generatedOutputPreview &&
-    !proModalOpen;
+  const hasBlockingModal = isSettingsModalOpen || isHotkeyHelpOpen || isCommandPaletteOpen
+    || isChangelogModalOpen || isTrialExtensionModalOpen || updateModalState.isOpen
+    || isAnalyticsOpen || isInlineComparisonOpen || isBatchExportModalOpen
+    || isSaveFilteredCollectionModalOpen || isA1111GenerateModalOpen || isComfyUIGenerateModalOpen
+    || hasVisibleInlineImageModal || Boolean(generatedOutputPreview) || proModalOpen;
+  const libraryOpenForSurvey = libraryView === 'library' && !relatedImages && !canvasUIHidden;
+  const onboardingSeen = useSettingsStore(state => state.hasSeenVisualSearchOnboarding);
+  const boardSyncWarning = useBoardReferenceSync(state => Boolean(state.error));
+  const survey = useSurvey({
+    settingsReady: surveySettingsReady,
+    licenseReady: surveyLicenseReady,
+    libraryOpen: libraryOpenForSurvey && !isStartupHydrating,
+    inviteLocation: libraryOpenForSurvey,
+    blockingModal: hasBlockingModal || isComparisonModalOpen || Boolean(boardAddImages || libraryCanvas.dialog),
+    busy: isStartupHydrating || isLoading || Object.keys(directoryProgress).length > 0
+      || indexingState === 'indexing' || indexingState === 'paused' || refreshingDirectories.size > 0
+      || Boolean(enrichmentProgress && enrichmentProgress.processed < enrichmentProgress.total)
+      || queueCount > 0 || boardSyncWarning
+      || openImageModals.some(modal => !modal.isMinimized) || Boolean(previewImage)
+      || Boolean(error || success || showGeneratorSetupNotice || newImagesToast || modelManager.notification),
+    priorityNotice: isChangelogModalOpen || showTrialExpiredNotice,
+    onboardingVisible: libraryOpenForSurvey && safeFilteredImages.length > 0 && !onboardingSeen
+      && !(semanticSearchEnabled && semanticModelInstalled),
+  });
+  const shouldShowEmbeddedComfyUIView = libraryView === 'comfyui' && !hasBlockingModal && !survey.session;
   const libraryContentFocusClass = hasActiveVisibleImageModal
     ? 'blur-[1px] opacity-95'
     : 'blur-0 opacity-100';
@@ -4124,7 +4144,16 @@ export default function App() {
 
   return (
     <React.Profiler id="App" onRender={appProfilerOnRender}>
-    <div className="h-screen flex flex-col overflow-hidden bg-gradient-to-r from-gray-950 to-gray-900 text-gray-200 font-sans">
+    <div {...(survey.session ? { inert: '' } : {})}
+      className="h-screen flex flex-col overflow-hidden bg-gradient-to-r from-gray-950 to-gray-900 text-gray-200 font-sans">
+      {survey.session && survey.info && (
+        <SurveyQuiz {...survey.session} info={survey.info} onSuccess={survey.complete} onClose={() => {
+          survey.close();
+          requestAnimationFrame(() => {
+            if (document.activeElement === document.body) surveyFocusFallback.current?.focus();
+          });
+        }} />
+      )}
       <BoardReferenceSyncNotice />
       {libraryCanvas.dialog}
       {boardAddImages && <React.Suspense fallback={null}><AddToBoardDialog images={boardAddImages} onClose={() => setBoardAddImages(null)} onAdded={() => { setBoardAddImages(null); setLibraryView('canvas'); }} /></React.Suspense>}
@@ -4324,7 +4353,7 @@ export default function App() {
           onSubmit={handleSaveCurrentFilteredAsCollection}
         />
 
-        <main className={`flex-1 flex flex-col min-h-0 w-full ${!relatedImages && (libraryView === 'comfyui' || libraryView === 'editor' || libraryView === 'canvas') ? 'p-0' : 'mx-auto p-4'}`}>
+        <main ref={surveyFocusFallback} tabIndex={-1} className={`flex-1 flex flex-col min-h-0 w-full ${!relatedImages && (libraryView === 'comfyui' || libraryView === 'editor' || libraryView === 'canvas') ? 'p-0' : 'mx-auto p-4'}`}>
           {showGeneratorSetupNotice && !canvasUIHidden && (
             <div className="my-4 flex items-center justify-between gap-3 rounded-lg border border-blue-700/40 bg-blue-900/30 p-3 text-blue-100">
               <div className="flex-1 text-sm">
@@ -4420,6 +4449,11 @@ export default function App() {
             </div>
           )}
 
+          {survey.showInvite && survey.audience && (
+            <SurveyInvite audience={survey.audience} onVisible={survey.markVisible} onDismiss={survey.dismiss}
+              onChoose={value => { survey.markVisible(); survey.open(value); }} onAnsweredByEmail={survey.complete} />
+          )}
+
           {!relatedImages && !isStartupHydrating && !isLoading && !hasDirectories && !['prompts', 'models', 'canvas'].includes(libraryView) && <FolderSelector onSelectFolder={handleSelectFolder} />}
 
           {(relatedImages || hasDirectories || ['prompts', 'models', 'canvas'].includes(libraryView)) && (
@@ -4437,7 +4471,7 @@ export default function App() {
                     }}
                   />
                 )}
-                {!relatedImages && libraryView === 'library' && (
+                {!relatedImages && libraryView === 'library' && !survey.showInvite && !survey.session && (
                   <VisualSearchOnboarding hasImages={safeFilteredImages.length > 0} />
                 )}
                 {!relatedImages && (libraryView === 'library' || (libraryView === 'collections' && Boolean(activeCollection))) && (

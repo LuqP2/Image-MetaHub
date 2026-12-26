@@ -1,4 +1,6 @@
 import { pathToFileURL } from 'node:url';
+import { getSurveyEndpoint, registerSurveyIpc } from './electron/surveyIpc.mjs';
+import { SURVEY_ENDPOINT } from './electron/surveyConfig.mjs';
 import { assertDistinctExportFile, resolveExportDestination, validateExportExtension } from './electron/exportDestination.mjs';
 import { createBoardExternalAccess } from './electron/boardExternalAccess.mjs';
 const boardExternalAccess = createBoardExternalAccess();
@@ -20,7 +22,7 @@ const writeAtomicCacheChunk = createAtomicCacheChunkWriter();
 const enrichmentMemoryDiagnosticsEnabled = process.env.IMH_ENRICHMENT_MEMORY_DIAGNOSTICS === '1';
 import { comfyTextRuntime } from './services/comfyTextRuntime.mjs';
 import { installComfyTextDrop } from './services/comfyTextDrop.mjs';
-const { app, BrowserWindow, shell, dialog, ipcMain, nativeTheme, Menu, nativeImage, screen, powerMonitor, protocol, WebContentsView, safeStorage } = electron;
+const { app, BrowserWindow, shell, dialog, ipcMain, nativeTheme, Menu, nativeImage, screen, powerMonitor, protocol, WebContentsView, safeStorage, net } = electron;
 // console.log('📦 Loaded electron module');
 
 import electronUpdater from 'electron-updater';
@@ -129,6 +131,9 @@ const permanentDeleteGrants = createPermanentDeleteGrantStore({
 
 // Simple development check
 const isDev = !app.isPackaged;
+const mainRendererUrl = () => isDev
+  ? 'http://localhost:5173/'
+  : pathToFileURL(path.join(__dirname, 'dist', 'index.html')).href;
 const PACKAGED_DETACHED_VIEWER_SMOKE_SESSION_ID = 'packaged-detached-viewer-smoke';
 const packagedDetachedViewerSmokeImagePath = app.isPackaged
   && process.env.GITHUB_ACTIONS === 'true'
@@ -2383,6 +2388,10 @@ function createApplicationMenu() {
         },
         { type: 'separator' },
         updateMenuItem,
+        ...(getSurveyEndpoint(SURVEY_ENDPOINT) ? [{
+          label: t('survey.feedback'),
+          click: () => mainWindow?.webContents.send('menu-open-survey'),
+        }] : []),
         { type: 'separator' },
         {
           label: t("settings.native.documentation"),
@@ -3395,14 +3404,8 @@ async function createWindow(startupDirectory = null) {
     mainWindow.setTitle('Image MetaHub v0.24.2');
   }
 
-  // Load the app
-  let startUrl;
-  if (isDev) {
-    startUrl = 'http://localhost:5173';
-  } else {
-    // In production, files are directly in the app directory
-    startUrl = `file://${path.join(__dirname, 'dist', 'index.html')}`;
-  }
+  // Use the same renderer URL for loading and sender validation.
+  const startUrl = mainRendererUrl();
   
   // console.log('Loading URL:', startUrl);
   // console.log('Is Dev:', isDev);
@@ -5516,6 +5519,15 @@ function setupFileOperationHandlers() {
 
   ipcMain.handle('get-app-version', () => {
     return app.getVersion();
+  });
+  registerSurveyIpc({
+    ipcMain,
+    getWindow: () => mainWindow,
+    rendererUrl: mainRendererUrl(),
+    configuredEndpoint: SURVEY_ENDPOINT,
+    getVersion: () => app.getVersion(),
+    platform: process.platform,
+    isOnline: () => net.isOnline(),
   });
   // --- End Settings IPC ---
 

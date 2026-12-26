@@ -468,6 +468,13 @@ const electronAPI = {
   },
   getDefaultCachePath: () => ipcRenderer.invoke('get-default-cache-path'),
   getAppVersion: () => ipcRenderer.invoke('get-app-version'),
+  getSurveyInfo: () => ipcRenderer.invoke('survey-info'),
+  submitSurvey: draft => ipcRenderer.invoke('survey-submit', draft),
+  onMenuOpenSurvey: callback => {
+    const listener = () => callback();
+    ipcRenderer.on('menu-open-survey', listener);
+    return () => ipcRenderer.removeListener('menu-open-survey', listener);
+  },
   joinPaths: (...paths) => ipcRenderer.invoke('join-paths', ...paths),
   joinPathsBatch: (args) => ipcRenderer.invoke('join-paths-batch', args),
   dirname: (filePath) => ipcRenderer.invoke('dirname', filePath),
