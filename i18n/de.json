@@ -3765,7 +3765,7 @@
   "survey.option.first_goal.replace": "Eine andere App ersetzen",
   "survey.option.first_goal.curious": "Einfach neugierig",
   "survey.option.first_goal.other": "Etwas anderes",
-  "survey.question.context": "Was davon beschreibt, was du machst?",
+  "survey.question.context": "Welche dieser Aussagen treffen auf deine Tätigkeit zu?",
   "survey.option.context.experiment": "Aus Spaß neue Tools ausprobieren",
   "survey.option.context.personal": "Persönliche Kreativprojekte",
   "survey.option.context.audience": "Inhalte für ein Publikum erstellen",
