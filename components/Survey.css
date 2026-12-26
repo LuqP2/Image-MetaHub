@@ -34,6 +34,18 @@
   display: none;
 }
 
+.survey-choices-secondary {
+  margin-top: 0.625rem;
+  padding-top: 0.625rem;
+  border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+}
+
+@container (min-width: 31rem) {
+  .survey-quiz .survey-choices-compact {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 @container (min-width: 32rem) {
   .survey-invite .survey-choices {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -42,7 +54,7 @@
 
 @container (min-width: 46rem) {
   .survey-invite .survey-choices {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 

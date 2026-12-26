@@ -13,11 +13,18 @@ import {
 import './Survey.css';
 
 const title = (t: Translate, id: SurveyQuestion) => t(`survey.question.${id}` as MessageKey);
-const option = (t: Translate, id: SurveyQuestion, value: string) =>
-  t(`survey.option.${surveyOptionGroup(id, value)}.${value}` as MessageKey);
+const option = (t: Translate, id: SurveyQuestion, value: string) => {
+  const group = surveyOptionGroup(id, value);
+  return t(`survey.option.${group === 'features' && id !== 'interest_feature' ? 'featureShort' : group}.${value}` as MessageKey);
+};
 const limitText = (text: string, limit: number) => Array.from(text).slice(0, limit).join('');
 const isTextQuestion = (question: SurveyQuestion): question is SurveyTextQuestion =>
   surveyTextQuestions.includes(question);
+
+const compactQuestions: SurveyQuestion[] = ['generators', 'discovery'];
+const featureQuestions: SurveyQuestion[] = [
+  'interest_feature', 'useful_feature', 'blocked_feature', 'tried_features', 'closest_feature', 'purchase_feature',
+];
 
 function Choices({ id, selected, pending, onChoose }: {
   id: Exclude<SurveyQuestion, SurveyTextQuestion>;
@@ -27,21 +34,55 @@ function Choices({ id, selected, pending, onChoose }: {
 }) {
   const { t } = useTranslation();
   const multiple = Boolean(surveyExclusiveOptions[id]);
+  // Keep accepting earlier v2 submissions with these IDs on the Worker.
+  const options = id === 'previous_tool' || id === 'preferred_tool'
+    ? surveyOptions[id].filter(value => value !== 'ai_manager' && value !== 'specialized')
+    : surveyOptions[id];
+  const features = featureQuestions.includes(id)
+    ? options.filter(value => surveyOptionGroup(id, value) === 'features') : [];
+  const renderChoice = (value: string) => multiple ? (
+    <label key={value} className="ui-btn survey-choice survey-multiple-choice">
+      <input type="checkbox" checked={Array.isArray(selected) && selected.includes(value)}
+        onChange={() => onChoose(value)} />
+      <span>{option(t, id, value)}</span>
+    </label>
+  ) : (
+    <button key={value} type="button" className="ui-btn survey-choice"
+      aria-pressed={selected === value} aria-disabled={pending || undefined} onClick={() => onChoose(value)}>
+      {option(t, id, value)}
+    </button>
+  );
+  const gridClass = compactQuestions.includes(id) ? 'survey-choices survey-choices-compact' : 'survey-choices';
   return (
-    <div className="survey-choices" role={multiple ? 'group' : undefined}
-      aria-labelledby={multiple ? 'survey-quiz-title' : undefined}>
-      {surveyOptions[id].map(value => multiple ? (
-        <label key={value} className="ui-btn survey-choice survey-multiple-choice">
-          <input type="checkbox" checked={Array.isArray(selected) && selected.includes(value)}
-            onChange={() => onChoose(value)} />
-          <span>{option(t, id, value)}</span>
-        </label>
-      ) : (
-        <button key={value} type="button" className="ui-btn survey-choice"
-          aria-pressed={selected === value} aria-disabled={pending || undefined} onClick={() => onChoose(value)}>
-          {option(t, id, value)}
-        </button>
-      ))}
+    <div role={multiple ? 'group' : undefined} aria-labelledby={multiple ? 'survey-quiz-title' : undefined}>
+      <div className={gridClass}>{(features.length ? features : options).map(renderChoice)}</div>
+      {features.length > 0 && options.length > features.length && (
+        <div className="survey-choices survey-choices-secondary">
+          {options.filter(value => !features.includes(value)).map(renderChoice)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function OptionalDetail({ id, label, value, onChange }: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const [expanded, setExpanded] = useState(Boolean(value));
+  return (
+    <div className="mt-2 text-sm">
+      <button type="button" className="ui-btn-ghost" aria-expanded={expanded}
+        aria-controls={id} onClick={() => setExpanded(current => !current)}>
+        <span aria-hidden="true">{expanded ? '− ' : '+ '}</span>{label}
+      </button>
+      <div hidden={!expanded}>
+        <input id={id} className="ui-input mt-1 w-full" type="text" aria-label={label}
+          aria-describedby="survey-personal-data" value={value}
+          onChange={event => onChange(limitText(event.target.value, SURVEY_DETAIL_LIMIT))} />
+      </div>
     </div>
   );
 }
@@ -219,10 +260,10 @@ export function SurveyQuiz({ audience, info, firstChoice, onClose, onSuccess }: 
             <h2 id="survey-quiz-title" ref={heading} tabIndex={-1} className="text-lg font-semibold"
               onKeyDown={event => {
                 if (event.key === 'Tab' && event.shiftKey) {
-                  const controls = dialog.current?.querySelectorAll<HTMLElement>(
+                  const controls = Array.from(dialog.current?.querySelectorAll<HTMLElement>(
                     'button:not(:disabled), input:not(:disabled), textarea:not(:disabled)',
-                  );
-                  if (controls?.length) {
+                  ) ?? []).filter(control => control.getClientRects().length > 0);
+                  if (controls.length) {
                     event.preventDefault();
                     controls[controls.length - 1].focus();
                   }
@@ -264,15 +305,12 @@ export function SurveyQuiz({ audience, info, firstChoice, onClose, onSuccess }: 
                       if (!prompt) return null;
                       const key = `${question}.${item}`;
                       return (
-                        <label key={key} className="mt-2 block text-sm">
-                          {t(`survey.detail.${prompt}` as MessageKey)}
-                          <input className="ui-input mt-1 w-full" type="text" aria-describedby="survey-personal-data"
-                            value={details[key] ?? ''} onChange={event => {
-                              const text = limitText(event.target.value, SURVEY_DETAIL_LIMIT);
-                              setDetails(current => ({ ...current, [key]: text }));
-                              setResult(null);
-                            }} />
-                        </label>
+                        <OptionalDetail key={key} id={`survey-detail-${key}`}
+                          label={t(`survey.detail.${prompt}` as MessageKey)}
+                          value={details[key] ?? ''} onChange={text => {
+                            setDetails(current => ({ ...current, [key]: text }));
+                            setResult(null);
+                          }} />
                       );
                     })}
                   </li>

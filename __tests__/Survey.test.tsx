@@ -81,11 +81,11 @@ describe('voluntary survey', () => {
     expect(screen.queryByRole('button', { name: 'I already responded by email' })).toBeNull();
     fireEvent.click(screen.getByText('More options'));
     expect(screen.queryByRole('dialog')).toBeNull();
-    click('Recover prompts and generation settings');
+    click('Recover prompts & settings');
     expect(screen.getByText('2 of 8')).toBeTruthy();
     expect(document.activeElement).toBe(heading());
     click('Back');
-    expect(button('Recover prompts and generation settings').getAttribute('aria-pressed')).toBe('true');
+    expect(button('Recover prompts & settings').getAttribute('aria-pressed')).toBe('true');
     click('Skip');
     click('Personal creative projects');
     click('Professional or client work');
@@ -93,14 +93,14 @@ describe('voluntary survey', () => {
     click('Back');
     tick();
     expect(screen.getByText('1 of 8')).toBeTruthy();
-    click('Find files in a large collection');
+    click('Find files faster');
     fireEvent.keyDown(window, { key: 'Escape' });
     tick();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(readSurveyState(localStorage)?.invited).toBe(true);
     act(() => menuOpen?.());
     expect(screen.getByText('1 of 8')).toBeTruthy();
-    expect(button('Find files in a large collection').getAttribute('aria-pressed')).toBe('false');
+    expect(button('Find files faster').getAttribute('aria-pressed')).toBe('false');
     expect(submit).not.toHaveBeenCalled();
   });
 
@@ -109,23 +109,26 @@ describe('voluntary survey', () => {
     submit.mockResolvedValueOnce('unavailable').mockResolvedValueOnce('success');
     render(<Harness finished={finished} />);
     await init();
-    click('Recover prompts and generation settings');
+    click('Recover prompts & settings');
     click('Something else');
     tick();
     for (let index = 0; index < 6; index++) click('Skip');
     expect(heading().textContent).toBe('Review your answers');
     expect(screen.getAllByRole('listitem')).toHaveLength(8);
     expect(screen.getByText(/Free profile, app version 0.24.2, operating system Windows, and language en/)).toBeTruthy();
-    fireEvent.change(screen.getByRole('textbox', { name: 'Tell us more' }), { target: { value: 'Synthetic detail' } });
-    click(/Edit What do you mainly/);
+    expect(screen.queryByRole('textbox', { name: 'Add details' })).toBeNull();
+    click('Add details');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Add details' }), { target: { value: 'Synthetic detail' } });
+    click(/Edit Which best describes/);
     click('Professional or client work');
     tick();
     expect(heading().textContent).toBe('Review your answers');
-    expect(screen.queryByRole('textbox', { name: 'Tell us more' })).toBeNull();
-    click(/Edit What do you mainly/);
+    expect(screen.queryByRole('textbox', { name: 'Add details' })).toBeNull();
+    click(/Edit Which best describes/);
     click('Something else');
     tick();
-    const detail = screen.getByRole('textbox', { name: 'Tell us more' }) as HTMLInputElement;
+    click('Add details');
+    const detail = screen.getByRole('textbox', { name: 'Add details' }) as HTMLInputElement;
     expect(detail.value).toBe('');
     fireEvent.change(detail, { target: { value: '😀'.repeat(101) } });
     fireEvent.change(screen.getByRole('textbox', { name: "Anything else you'd like to share?" }), { target: { value: 'Synthetic feedback' } });
@@ -134,7 +137,7 @@ describe('voluntary survey', () => {
     const send = button('Send feedback');
     await act(async () => { fireEvent.click(send); fireEvent.click(send); });
     expect(submit).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('alert').textContent).toMatch(/could not confirm/);
+    expect(screen.getByRole('alert').textContent).toMatch(/Couldn’t confirm/);
     expect(finished).not.toHaveBeenCalled();
     expect(readSurveyState(localStorage)?.completed).toBeUndefined();
     expect(submit.mock.calls[0][0]).toEqual({
@@ -180,7 +183,7 @@ describe('voluntary survey', () => {
     localStorage.setItem('survey.v1', JSON.stringify({ existing: true, libraryDays: 0, [flag]: true }));
     render(<Harness />);
     await init();
-    expect(screen.queryByRole('button', { name: 'Find files in a large collection' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Find files faster' })).toBeNull();
     expect(readSurveyState(localStorage)?.[flag as 'invited' | 'dismissed' | 'completed']).toBe(true);
   });
 
@@ -198,18 +201,21 @@ describe('voluntary survey', () => {
     skip(3);
     choose("I didn't know there was a free trial");
     choose('Another feature');
+    click('Which video tools?');
     fireEvent.change(screen.getByRole('textbox', { name: 'Which video tools?' }), { target: { value: 'Synthetic video' } });
+    click('Which 3D tools?');
     fireEvent.change(screen.getByRole('textbox', { name: 'Which 3D tools?' }), { target: { value: 'Synthetic 3D' } });
-    fireEvent.change(screen.getByRole('textbox', { name: 'Tell us more' }), { target: { value: 'Synthetic feature' } });
-    click(/Edit Which tools do you use/);
+    click('Add details');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Add details' }), { target: { value: 'Synthetic feature' } });
+    click(/Edit Which AI generation tools/);
     fireEvent.click(checkbox('Other video generators'));
     click('Continue');
-    expect(screen.queryByRole('textbox', { name: 'Which video tools?' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Which video tools?' })).toBeNull();
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Which 3D tools?' }).value).toBe('Synthetic 3D');
     click(/Edit What's the main reason/);
     choose("I haven't explored the Pro features yet");
     expect(heading().textContent).toBe('Review your answers');
-    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Tell us more' }).value).toBe('Synthetic feature');
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Add details' }).value).toBe('Synthetic feature');
 
     click(/Edit What's the main reason/);
     choose("I've already tried Pro before");
@@ -218,7 +224,7 @@ describe('voluntary survey', () => {
     choose('The price');
     expect(heading().textContent).toBe('Review your answers');
     expect(screen.queryByText('Which Pro feature would you be most interested in trying?')).toBeNull();
-    expect(screen.queryByRole('textbox', { name: 'Tell us more' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Add details' })).toBeNull();
     expect(screen.getAllByRole('listitem')).toHaveLength(8);
     expect(submit).not.toHaveBeenCalled();
   });
@@ -227,7 +233,9 @@ describe('voluntary survey', () => {
     render(<SurveyQuiz audience="trial_active" info={info} onClose={vi.fn()} onSuccess={vi.fn()} />);
     skip(6);
     choose("I couldn't get a feature to work");
+    // The optional detail stays collapsed until the user asks to add it.
     choose('Canvas');
+    click('What happened?');
     fireEvent.change(screen.getByRole('textbox', { name: 'What happened?' }), { target: { value: 'Synthetic problem' } });
     click(/Edit Which Pro feature has been most useful/);
     click('Skip');
@@ -238,6 +246,7 @@ describe('voluntary survey', () => {
     choose("I couldn't get a feature to work");
     expect(button('Canvas').getAttribute('aria-pressed')).toBe('false');
     choose('Canvas');
+    click('What happened?');
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'What happened?' }).value).toBe('');
   });
 
