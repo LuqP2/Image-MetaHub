@@ -3,7 +3,9 @@ import { useLicenseStore } from '../store/useLicenseStore';
 import { canInviteToSurvey, observeSurveySession, readSurveyState, surveyAudience, writeSurveyState } from '../utils/surveyEligibility';
 import type { SurveyAudience, SurveyTechnicalInfo } from '../utils/surveyContract.mjs';
 
-type SurveySession = { audience: SurveyAudience; firstChoice?: string };
+import { readSurveyProgress, saveSurveyProgress, type SurveyProgress } from '../utils/surveyProgress';
+
+type SurveySession = { audience: SurveyAudience; firstChoice?: string; progress?: SurveyProgress };
 
 export function useSurvey(options: {
   settingsReady: boolean;
@@ -19,6 +21,8 @@ export function useSurvey(options: {
   const [local, setLocal] = useState(() => readSurveyState(window.localStorage));
   const [now, setNow] = useState(Date.now);
   const [session, setSession] = useState<SurveySession | null>(null);
+  const [hasProgress, setHasProgress] = useState(() => Boolean(readSurveyProgress()));
+  const [resumeHint, setResumeHint] = useState(false);
   const [shownHere, setShownHere] = useState(false);
   const [priorityReserved, setPriorityReserved] = useState(false);
   const onboardingReserved = useRef(false);
@@ -73,6 +77,9 @@ export function useSurvey(options: {
     options.libraryOpen, visible, priority, audience, now, onboardingHadPriority]);
 
   const complete = useCallback(() => {
+    saveSurveyProgress(null);
+    setHasProgress(false);
+    setResumeHint(false);
     const saved = readSurveyState(window.localStorage);
     if (!saved) return;
     const next = { ...saved, completed: true };
@@ -97,7 +104,9 @@ export function useSurvey(options: {
   const open = useCallback((firstChoice?: string) => {
     if (!info || !audience || !options.settingsReady || options.blockingModal
       || readSurveyState(window.localStorage)?.completed) return;
-    setSession(previous => previous ?? { audience, firstChoice });
+    const progress = readSurveyProgress();
+    setResumeHint(false);
+    setSession(previous => previous ?? { audience: progress?.audience ?? audience, firstChoice, progress: progress ?? undefined });
   }, [info, audience, options.settingsReady, options.blockingModal]);
 
   useEffect(() => window.electronAPI?.onMenuOpenSurvey?.(() => open()), [open]);
@@ -111,9 +120,25 @@ export function useSurvey(options: {
   }, []);
 
   const close = useCallback(() => {
+    const saved = Boolean(readSurveyProgress());
+    setHasProgress(saved);
+    setResumeHint(saved);
     setSession(null);
     dismiss();
   }, [dismiss]);
 
-  return { info, audience, session, showInvite, open, close, dismiss, markVisible, complete };
+  const discard = useCallback(() => {
+    saveSurveyProgress(null);
+    setHasProgress(false);
+    setResumeHint(false);
+  }, []);
+
+  useEffect(() => {
+    if (!resumeHint) return;
+    const timer = window.setTimeout(() => setResumeHint(false), 8000);
+    return () => window.clearTimeout(timer);
+  }, [resumeHint]);
+
+  return { info, audience, session, showInvite, open, close, dismiss, markVisible, complete,
+    hasProgress, resumeHint, discard, completed: Boolean(local?.completed) };
 }

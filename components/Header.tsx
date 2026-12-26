@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Settings, Bug, Crown, Sparkles, Eye, EyeOff } from 'lucide-react';
+import { Settings, Bug, Crown, Sparkles, Eye, EyeOff, MessageSquareText } from 'lucide-react';
 import { useFeatureAccess } from '../hooks/useFeatureAccess';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { useImageStore } from '../store/useImageStore';
@@ -16,6 +16,7 @@ import BrandLogo from './BrandLogo';
 
 
 interface HeaderProps {
+    surveyFeedback?: { open: () => void; discard: () => void; hasProgress: boolean; resumeHint: boolean; completed: boolean };
     workspaceToolbarRef?: React.Ref<HTMLDivElement>;
     onOpenSettings: () => void;
     onOpenLicense: () => void;
@@ -28,6 +29,7 @@ interface HeaderProps {
 }
 
 const Header: React.FC<HeaderProps> = ({
+    surveyFeedback,
     workspaceToolbarRef,
     onOpenSettings,
     onOpenLicense,
@@ -39,6 +41,18 @@ const Header: React.FC<HeaderProps> = ({
     onOpenDroppedImageInComfyUI,
 }) => {
   const { t } = useTranslation();
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const feedbackMenu = useRef<HTMLDivElement>(null);
+  const feedbackButton = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!feedbackOpen) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !feedbackMenu.current?.contains(event.target)) setFeedbackOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    return () => document.removeEventListener('pointerdown', closeOutside);
+  }, [feedbackOpen]);
   const {
     canUseComfyUI,
     canUseImageEditor,
@@ -513,7 +527,47 @@ const Header: React.FC<HeaderProps> = ({
             >
               {enableSafeMode ? <Eye size={16} /> : <EyeOff size={16} />}
             </button>
-            <a
+            {surveyFeedback ? (
+              <div ref={feedbackMenu} className="relative" onBlur={event => {
+                if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) setFeedbackOpen(false);
+              }} onKeyDown={event => {
+                if (event.key === 'Escape' && feedbackOpen) {
+                  event.stopPropagation();
+                  setFeedbackOpen(false);
+                  feedbackButton.current?.focus();
+                }
+              }}>
+                <button ref={feedbackButton} type="button" className={`${utilityButtonClassName} h-8 w-8 border-transparent bg-transparent`}
+                  title={t('shell.feedback')} aria-label={t('shell.feedback')} aria-expanded={feedbackOpen}
+                  aria-controls="header-feedback-options" onClick={() => setFeedbackOpen(open => !open)}>
+                  <MessageSquareText size={16} />
+                </button>
+                {surveyFeedback.resumeHint && !feedbackOpen && (
+                  <p role="status" className="ui-card absolute right-0 top-full z-50 mt-1 w-64 p-2.5 text-xs shadow-lg">
+                    {t('survey.resumeHint')}
+                  </p>
+                )}
+                <div id="header-feedback-options" hidden={!feedbackOpen}
+                  className="ui-card absolute right-0 top-full z-50 mt-1 w-64 p-1 text-sm shadow-lg">
+                  {surveyFeedback.completed ? <p className="px-2 py-1.5">{t('survey.submitted')}</p> : (
+                    <button type="button" className="ui-btn-ghost block w-full text-start"
+                      onClick={() => { setFeedbackOpen(false); feedbackButton.current?.focus(); surveyFeedback.open(); }}>
+                      {t(surveyFeedback.hasProgress ? 'survey.resume' : 'survey.feedback')} · {t('survey.inApp')}
+                    </button>
+                  )}
+                  {surveyFeedback.hasProgress && (
+                    <button type="button" className="ui-btn-ghost block w-full text-start"
+                      onClick={() => { surveyFeedback.discard(); feedbackButton.current?.focus(); }}>
+                      {t('survey.discardDraft')}
+                    </button>
+                  )}
+                  <a href="https://github.com/LuqP2/Image-MetaHub/issues/new" target="_blank" rel="noopener noreferrer"
+                    className="ui-btn-ghost block w-full text-start" onClick={() => setFeedbackOpen(false)}>
+                    {t('settings.native.reportBug')} · {t('survey.option.discovery.github')}
+                  </a>
+                </div>
+              </div>
+            ) : <a
               href="https://github.com/LuqP2/Image-MetaHub/issues/new"
               target="_blank"
               rel="noopener noreferrer"
@@ -521,7 +575,7 @@ const Header: React.FC<HeaderProps> = ({
               title={t('shell.feedback')} aria-label={t('shell.feedback')}
             >
               <Bug size={16} />
-            </a>
+            </a>}
             <a
               href="https://discord.gg/2MXWxjKyJ5"
               target="_blank"
