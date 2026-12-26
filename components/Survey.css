@@ -19,24 +19,44 @@
   white-space: normal;
 }
 
-.survey-choice[aria-pressed='true'] {
+.survey-choice[aria-pressed='true'],
+.survey-multiple-choice:has(input:checked) {
   border-color: var(--accent, currentColor);
   outline: 1px solid currentColor;
+}
+
+.survey-multiple-choice input {
+  flex-shrink: 0;
+  accent-color: var(--accent, auto);
 }
 
 .survey-invite-toggle.ui-btn {
   display: none;
 }
 
+@container (min-width: 32rem) {
+  .survey-invite .survey-choices {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 @container (min-width: 46rem) {
   .survey-invite .survey-choices {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 }
 
 @container (max-width: 24rem) {
   .survey-quiz .survey-choices {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .survey-invite-toggle.ui-btn {
+    display: inline-flex;
+  }
+
+  .survey-invite-options[data-expanded='false'] .survey-choice:nth-child(n+7) {
+    display: none;
   }
 }
 
@@ -45,7 +65,7 @@
     display: inline-flex;
   }
 
-  .survey-invite-options[data-expanded='false'] {
+  .survey-invite-options[data-expanded='false'] .survey-choice:nth-child(n+7) {
     display: none;
   }
 }

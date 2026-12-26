@@ -1,5 +1,6 @@
 import {
-  SURVEY_PATH, SURVEY_VERSION, hasExactKeys, isSurveyAppVersion, isSurveySubmission, surveyPlatform,
+  SURVEY_BODY_LIMIT, SURVEY_PATH, SURVEY_VERSION, hasExactKeys, isSurveyAppVersion, isSurveySubmission,
+  surveyBodySize, surveyPlatform,
 } from '../utils/surveyContract.mjs';
 
 export function getSurveyEndpoint(config) {
@@ -40,6 +41,8 @@ export function registerSurveyIpc({ ipcMain, getWindow, rendererUrl, configuredE
 
     const payload = { survey_version: SURVEY_VERSION, ...info, ...draft };
     if (!isSurveySubmission(payload)) return 'invalid';
+    const body = JSON.stringify(payload);
+    if (surveyBodySize(body) > SURVEY_BODY_LIMIT) return 'tooLarge';
     if (sending) return 'unavailable';
     if (!isOnline()) return 'offline';
     sending = true;
@@ -50,11 +53,12 @@ export function registerSurveyIpc({ ipcMain, getWindow, rendererUrl, configuredE
         credentials: 'omit',
         redirect: 'error',
         signal: AbortSignal.timeout(12_000),
-        body: JSON.stringify(payload),
+        body,
       });
       void response.body?.cancel().catch(() => {});
       if (response.status === 200) return 'success';
-      if ([400, 413, 415].includes(response.status)) return 'invalid';
+      if (response.status === 413) return 'tooLarge';
+      if ([400, 415].includes(response.status)) return 'invalid';
       if (response.status === 429) return 'rateLimited';
       return 'unavailable';
     } catch {

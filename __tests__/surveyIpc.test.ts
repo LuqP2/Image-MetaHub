@@ -9,7 +9,7 @@ const draft = {
   submission_id: 'c45d298b-51a7-419b-b58d-a9bb96125309',
   locale: 'pt-BR',
   audience,
-  answers: Object.fromEntries(surveyQuestions(audience).map(id => [id, id === 'improvement' ? 'metadata' : null])),
+  answers: Object.fromEntries(surveyQuestions(audience).map(id => [id, id === 'first_goal' ? 'recover' : null])),
   details: {},
   comment: '',
 };
@@ -72,10 +72,36 @@ describe('survey IPC', () => {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       credentials: 'omit', redirect: 'error',
     });
-    expect(JSON.parse(init.body as string)).toEqual({ survey_version: 1, ...bridge.info(), ...draft });
+    expect(JSON.parse(init.body as string)).toEqual({ survey_version: 2, ...bridge.info(), ...draft });
   });
 
-  it.each([[400, 'invalid'], [413, 'invalid'], [415, 'invalid'], [429, 'rateLimited'], [503, 'unavailable']])(
+  it('checks the serialized UTF-8 size before making a request', async () => {
+    const bridge = setup();
+    const audience = 'free';
+    const selected = {
+      first_goal: 'other', context: 'other', generators: ['video', 'audio', 'three_d', 'other'],
+      previous_tool: 'specialized', discovery: 'reddit', trial_barrier: 'other',
+    };
+    // JSON escapes this code point into six bytes. Each field is within its character limit.
+    const escaped = '\u0001';
+    const input = {
+      ...draft, audience,
+      answers: {
+        ...Object.fromEntries(surveyQuestions(audience, selected).map(id => [id, null])),
+        ...selected, pro_wish: escaped.repeat(1000),
+      },
+      details: Object.fromEntries([
+        'first_goal.other', 'context.other', 'generators.video', 'generators.audio', 'generators.three_d',
+        'generators.other', 'previous_tool.specialized', 'discovery.reddit', 'trial_barrier.other',
+      ].map(key => [key, escaped.repeat(100)])),
+      comment: escaped.repeat(1000),
+    };
+    expect(await bridge.submit(input)).toBe('tooLarge');
+    expect(bridge.fetchImpl).not.toHaveBeenCalled();
+    expect(await bridge.submit({ ...input, comment: '' })).toBe('success');
+  });
+
+  it.each([[400, 'invalid'], [413, 'tooLarge'], [415, 'invalid'], [429, 'rateLimited'], [503, 'unavailable']])(
     'maps HTTP %s without marking success', async (status, outcome) => {
       const bridge = setup();
       bridge.fetchImpl.mockResolvedValueOnce(new Response(null, { status }));
