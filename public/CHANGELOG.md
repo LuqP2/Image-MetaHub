@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Improved
 
-- **Resumable Library Storage Upgrade**: Existing Library data moves to SQLite in batches and resumes where it left off if interrupted. You can keep browsing and searching while Library data edits are temporarily paused.
+- **Library Storage Rebuilt on SQLite** — Rebuilt the Library’s data storage around a local SQLite database, strengthening how tags, ratings, notes, and metadata edits are saved and protected, with integrated backup and recovery.
 - **Library Startup**: Previously indexed folders load from cache while the app checks for file changes in the background. Large libraries use a lighter check when the existing cache can be reused.
 - **Remember Expanded Library Folders**: The Library restores expanded folders and subfolders when you reopen the app. Newly indexed folders start collapsed.
 
