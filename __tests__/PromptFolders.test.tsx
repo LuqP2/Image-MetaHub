@@ -69,8 +69,24 @@ it('keeps the two fixed tabs and accepts keyboard reorder and prompt drops on fo
 
   fireEvent.drop(alpha, { dataTransfer: { getData: (type: string) => type === promptDragType ? 'prompt-1' : '' } });
   expect(onMovePrompt).toHaveBeenCalledWith('prompt-1', 'a');
-  const drop = new MouseEvent('drop', { bubbles: true, clientX: 10 });
+  vi.spyOn(alpha, 'getBoundingClientRect').mockReturnValue({ top: 10, height: 20 } as DOMRect);
+  const drop = new MouseEvent('drop', { bubbles: true, clientY: 29 });
   Object.defineProperty(drop, 'dataTransfer', { value: { getData: (type: string) => type === folderDragType ? 'b' : '' } });
   fireEvent(alpha, drop);
   expect(onReorder).toHaveBeenLastCalledWith('b', 'a', true);
+});
+
+it('creates a subfolder, expands its parent, and restores expansion on remount', async () => {
+  localStorage.removeItem('image-metahub-prompt-folders-expanded');
+  const state = mountFolders();
+  fireEvent.click(screen.getByRole('button', { name: 'New subfolder' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Folder name' }), { target: { value: 'Child' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save folder' }));
+  await waitFor(() => expect(state.mutate).toHaveBeenCalledWith({ action: 'folder-create', name: 'Child', parentId: 'a' }));
+  state.browse('a');
+  expect(await screen.findByRole('button', { name: 'Child' })).toBeTruthy();
+  cleanup();
+  render(<PromptFolders folders={state.snapshot.folders!} value="all" onChange={vi.fn()} onMutate={state.mutate} onRemove={vi.fn()} removing={false} />);
+  expect(screen.getByRole('button', { name: 'Child' })).toBeTruthy();
+  localStorage.removeItem('image-metahub-prompt-folders-expanded');
 });

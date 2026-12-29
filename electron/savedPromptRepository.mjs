@@ -154,8 +154,8 @@ export class SavedPromptRepository {
   }
 
   snapshot() {
-    return { folders: this.database.prepare('SELECT id, name, sort_order FROM prompt_folders ORDER BY name, id').all()
-      .map(({ id, name, sort_order }) => ({ id, name, ...(sort_order == null ? {} : { sortOrder: Number(sort_order) }) })), prompts: this.list(), blocks: this.database.prepare('SELECT * FROM prompt_blocks ORDER BY created_at DESC, id DESC').all().map((row) => ({
+    return { folders: this.database.prepare('SELECT id, name, sort_order, parent_id FROM prompt_folders ORDER BY name, id').all()
+      .map(({ id, name, sort_order, parent_id }) => ({ id, name, ...(parent_id == null ? {} : { parentId: parent_id }), ...(sort_order == null ? {} : { sortOrder: Number(sort_order) }) })), prompts: this.list(), blocks: this.database.prepare('SELECT * FROM prompt_blocks ORDER BY created_at DESC, id DESC').all().map((row) => ({
       id: row.id, createdAt: Number(row.created_at), updatedAt: Number(row.updated_at), revision: Number(row.revision), text: row.text, editor: normalizeEditor(JSON.parse(row.editor_json)),
     })) };
   }
@@ -165,7 +165,7 @@ export class SavedPromptRepository {
       const before = this.snapshot();
       const after = applyMutation(before, command, this.randomUUID, this.now);
       this.database.prepare('DELETE FROM prompt_folders').run();
-      for (const folder of after.folders) this.database.prepare('INSERT INTO prompt_folders (id, name, sort_order) VALUES (?, ?, ?)').run(folder.id, folder.name, folder.sortOrder ?? null);
+      for (const folder of after.folders) this.database.prepare('INSERT INTO prompt_folders (id, name, sort_order, parent_id) VALUES (?, ?, ?, ?)').run(folder.id, folder.name, folder.sortOrder ?? null, folder.parentId ?? null);
       const old = new Map([...before.prompts, ...before.blocks].map((p) => [p.id, p]));
       for (const item of [...after.prompts, ...after.blocks]) {
         if (!isUuid(item.id)) throw new SavedPromptRepositoryError('SAVED_PROMPT_INVALID_ID', 'Item id must be a UUID.');

@@ -1,3 +1,4 @@
+import { folderPath, orderImportedFolders } from './folderTree.mjs';
 // Shared by the renderer and Electron. No filesystem access or executable templates.
 export const emptyEditor = () => ({ version: 1, title: '', notes: '', tags: [], favorite: false, category: '', metadata: { model: '', generator: '', loras: [], sampler: '', scheduler: '' }, preview: null, document: null, variables: [] });
 const string = (value) => typeof value === 'string' ? value : '';
@@ -186,10 +187,11 @@ export function applyMutation(snapshot, command, uuid = () => crypto.randomUUID(
   const next = structuredClone(snapshot);
   next.folders ??= [];
   let selectedId;
-  const folderName = value => {
+  const siblings = parentId => next.folders.filter(folder => (folder.parentId || undefined) === parentId);
+  const folderName = (value, parentId) => {
     const name = string(value).trim();
     if (!name || name.length > 100) throw new Error('Folder names must contain 1–100 characters.');
-    if (next.folders.some(folder => folder.id !== command.id && folder.name.toLocaleLowerCase() === name.toLocaleLowerCase())) throw new Error('A folder with this name already exists.');
+    if (siblings(parentId).some(folder => folder.id !== command.id && folder.name.toLocaleLowerCase() === name.toLocaleLowerCase())) throw new Error('A folder with this name already exists.');
     return name;
   };
   const checkFolder = id => {
@@ -202,12 +204,20 @@ export function applyMutation(snapshot, command, uuid = () => crypto.randomUUID(
     peers.sort(comparePromptOrder).forEach((peer, index) => { peer.sortOrder = index; });
     item.sortOrder = peers.length;
   };
-  const addFolder = name => {
-    const folder = { id: uuid(), name };
-    if (next.folders.some(entry => entry.sortOrder !== undefined)) {
-      next.folders.sort(compareFolderOrder).forEach((entry, index) => { entry.sortOrder = index; });
-      folder.sortOrder = next.folders.length;
+  const placeFolder = (folder, parentId, ordered = false) => {
+    if (parentId) folder.parentId = parentId;
+    else delete folder.parentId;
+    const peers = siblings(parentId).filter(entry => entry.id !== folder.id);
+    if (ordered || peers.some(entry => entry.sortOrder !== undefined)) {
+      peers.sort(compareFolderOrder).forEach((entry, index) => { entry.sortOrder = index; });
+      folder.sortOrder = peers.length;
+    } else {
+      delete folder.sortOrder;
     }
+  };
+  const addFolder = (name, parentId, ordered = false) => {
+    const folder = { id: uuid(), name };
+    placeFolder(folder, parentId, ordered);
     next.folders.push(folder);
     return folder;
   };
@@ -223,17 +233,33 @@ export function applyMutation(snapshot, command, uuid = () => crypto.randomUUID(
     return item;
   };
   if (command.action === 'folder-create') {
-    selectedId = addFolder(folderName(command.name)).id;
+    const parentId = command.parentId || undefined;
+    checkFolder(parentId);
+    selectedId = addFolder(folderName(command.name, parentId), parentId).id;
+  } else if (command.action === 'folder-move') {
+    const parentId = command.parentId || undefined;
+    checkFolder(parentId);
+    const folder = next.folders.find(entry => entry.id === command.id);
+    if (!folder) throw new Error('This folder no longer exists.');
+    const byId = new Map(next.folders.map(entry => [entry.id, entry]));
+    if (folderPath(byId, parentId).some(entry => entry.id === folder.id)) throw new Error('promptLibrary.folderCycle');
+    if (folder.parentId !== parentId) {
+      folderName(folder.name, parentId);
+      placeFolder(folder, parentId);
+    }
   } else if (command.action === 'folder-reorder') {
-    reorder([...next.folders].sort(compareFolderOrder), command);
+    const folder = next.folders.find(entry => entry.id === command.id);
+    if (!folder) throw new Error('This folder no longer exists.');
+    reorder(siblings(folder.parentId).sort(compareFolderOrder), command);
   } else if (command.action === 'prompt-reorder') {
     checkFolder(command.folderId);
     reorder(promptsInFolder(command.folderId).sort(comparePromptOrder), command);
   } else if (command.action === 'folder-rename' || command.action === 'folder-remove') {
     const index = next.folders.findIndex(folder => folder.id === command.id);
     if (index < 0) throw new Error('This folder no longer exists.');
-    if (command.action === 'folder-rename') next.folders[index].name = folderName(command.name);
+    if (command.action === 'folder-rename') next.folders[index].name = folderName(command.name, next.folders[index].parentId);
     else {
+      if (siblings(command.id).length) throw new Error('promptLibrary.folderHasChildren');
       next.folders.splice(index, 1);
       for (const item of [...next.prompts, ...next.blocks]) if (item.editor?.folderId === command.id) {
         delete item.editor.folderId; item.revision = (item.revision || 1) + 1; item.updatedAt = now();
@@ -244,14 +270,19 @@ export function applyMutation(snapshot, command, uuid = () => crypto.randomUUID(
     if(!Array.isArray(command.prompts) || !Array.isArray(command.blocks))
       throw new Error('Invalid import.');
     const folderMapping = new Map();
-    for (const folder of command.folders || []) {
-      const name = string(folder.name).trim();
-      if (!folder.id || !name || name.length > 100 || folderMapping.has(folder.id)) throw new Error('Invalid imported folder.');
-      let existing = next.folders.find(entry => entry.name.toLocaleLowerCase() === name.toLocaleLowerCase());
-      if (!existing) existing = addFolder(name);
+    const importedFolders = orderImportedFolders(command.folders ?? []).sort(compareFolderOrder);
+    for (const folder of orderImportedFolders(importedFolders)) {
+      const name = folder.name.trim();
+      const parentId = folderMapping.get(folder.parentId);
+      let existing = siblings(parentId).find(entry => entry.name.toLocaleLowerCase() === name.toLocaleLowerCase());
+      if (!existing) existing = addFolder(name, parentId, folder.sortOrder !== undefined);
       folderMapping.set(folder.id, existing.id);
     }
-    const remapFolder = editor => ({ ...editor, folderId: folderMapping.get(editor?.folderId) || '' });
+    const remapFolder = editor => {
+      const folderId = folderMapping.get(editor?.folderId);
+      if (editor?.folderId && !folderId) throw new Error('An imported item refers to an unknown folder.');
+      return { ...editor, folderId: folderId || '' };
+    };
     const mapping = new Map();
     const knownBlocks = new Map(next.blocks.map((block) => [equivalentItem('block', block), block]));
     const knownPrompts = new Set(next.prompts.map((prompt) => equivalentItem('prompt', prompt)));
@@ -293,6 +324,8 @@ export function applyMutation(snapshot, command, uuid = () => crypto.randomUUID(
       if(!Array.isArray(command.ids) || command.ids.some((id) => !existing.has(id)))
         throw new Error('A selected item no longer exists.');
       const selected = new Set(command.ids);
+      if (command.expectedRevisions && list.some(item => selected.has(item.id) && command.expectedRevisions[item.id] !== (item.revision || 1)))
+        throw new Error('This item changed in another window. Reload or save as a copy.');
       const removedTags = new Set(normalizeTags(command.removeTags));
       for(const item of list.filter((p) => selected.has(p.id))) {
         const editor = normalizeEditor(item.editor);

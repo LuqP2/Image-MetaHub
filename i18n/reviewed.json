@@ -4131,7 +4131,19 @@
     "promptLibrary.quickOpen": "c0a66bb62d7cda83638571a345c9aa7a1456f25c82cdd728391387d0aaac3144",
     "promptLibrary.quickUpdateFailed": "2b786f4ed1afb7897089d1dadbd59fbd99b79494dcd0b2e3c30032b77fafe604",
     "promptLibrary.quickRemoveFailed": "85e8e2d0c0ab3b3741fee115fee14096d5613ff5b638f705d437962aa7fe3553",
-    "promptLibrary.quickOpenFailed": "3b19c87a86ed7157fcf066b6305333c312c2fb11f8d28ff76ac1388eb8eea6a4"
+    "promptLibrary.quickOpenFailed": "3b19c87a86ed7157fcf066b6305333c312c2fb11f8d28ff76ac1388eb8eea6a4",
+    "promptLibrary.newSubfolder": "1f054525307b8b570a4009a10b9f9eb371596cae2d5c1806c9583f7c8768d001",
+    "promptLibrary.moveFolderTo": "469c452179af69db8bf86650a618fecab81113d9e265e4524e268d59bc772829",
+    "promptLibrary.folderCycle": "1dd2bb4f36b03d13ebbaac8fb2e2e35f758ed5f2b68063771ffd240095d29c8d",
+    "promptLibrary.folderHasChildren": "6a270f8fcda2b0b5f8ffdff3032cc4b384eed5436914dfce0405989d031918f2",
+    "promptLibrary.folderRoot": "f61dd2542ac99ed535341ccc033dfbd36ea2efaacda7ab37dceb72e57512b8fc",
+    "promptLibrary.hideFolders": "63e6e2ee9502cf3a1b656a98ed2a12979775b5c7faa567dac309b9198f621fcc",
+    "promptLibrary.resizeFolders": "44a3cbd051fbfe25dfa673db54eec9b6b873e2b77c661adb39a9e46a83187d4b",
+    "promptLibrary.recent": "690dbe9dc0993c4256683738fc3fd541cfa96f60d299be33343615dd58179d93",
+    "promptLibrary.folderUpdated": "1bafabfde564c2ff15c63216efeb4c1cbac0c08123ecd4b96864a61bd44b1f76",
+    "promptLibrary.itemsMoved": "f481d89ec365aea844441ce8c870107311e78e011186777d1a17630eeec01ebc",
+    "promptLibrary.searchAllFolders": "169fb6354f56e3b486145678c1ebad03ec77ba5d4e0ddb37c94bd4112ec5e9bc",
+    "promptLibrary.folderEmpty": "3043f9fa4d316295c4a6977f9ff3c2f1ea8fb2a1a0bb1822b189495668f4bab9"
   },
   "pt-BR": {
     "licensing.trial.connection": "00f560d14789b6b5e42afc85b1738890ad4d5bb7399391681539f7508eea885a",
@@ -8268,7 +8280,19 @@
     "promptLibrary.quickOpen": "c0a66bb62d7cda83638571a345c9aa7a1456f25c82cdd728391387d0aaac3144",
     "promptLibrary.quickUpdateFailed": "2b786f4ed1afb7897089d1dadbd59fbd99b79494dcd0b2e3c30032b77fafe604",
     "promptLibrary.quickRemoveFailed": "85e8e2d0c0ab3b3741fee115fee14096d5613ff5b638f705d437962aa7fe3553",
-    "promptLibrary.quickOpenFailed": "3b19c87a86ed7157fcf066b6305333c312c2fb11f8d28ff76ac1388eb8eea6a4"
+    "promptLibrary.quickOpenFailed": "3b19c87a86ed7157fcf066b6305333c312c2fb11f8d28ff76ac1388eb8eea6a4",
+    "promptLibrary.newSubfolder": "1f054525307b8b570a4009a10b9f9eb371596cae2d5c1806c9583f7c8768d001",
+    "promptLibrary.moveFolderTo": "469c452179af69db8bf86650a618fecab81113d9e265e4524e268d59bc772829",
+    "promptLibrary.folderCycle": "1dd2bb4f36b03d13ebbaac8fb2e2e35f758ed5f2b68063771ffd240095d29c8d",
+    "promptLibrary.folderHasChildren": "6a270f8fcda2b0b5f8ffdff3032cc4b384eed5436914dfce0405989d031918f2",
+    "promptLibrary.folderRoot": "f61dd2542ac99ed535341ccc033dfbd36ea2efaacda7ab37dceb72e57512b8fc",
+    "promptLibrary.hideFolders": "63e6e2ee9502cf3a1b656a98ed2a12979775b5c7faa567dac309b9198f621fcc",
+    "promptLibrary.resizeFolders": "44a3cbd051fbfe25dfa673db54eec9b6b873e2b77c661adb39a9e46a83187d4b",
+    "promptLibrary.recent": "690dbe9dc0993c4256683738fc3fd541cfa96f60d299be33343615dd58179d93",
+    "promptLibrary.folderUpdated": "1bafabfde564c2ff15c63216efeb4c1cbac0c08123ecd4b96864a61bd44b1f76",
+    "promptLibrary.itemsMoved": "f481d89ec365aea844441ce8c870107311e78e011186777d1a17630eeec01ebc",
+    "promptLibrary.searchAllFolders": "169fb6354f56e3b486145678c1ebad03ec77ba5d4e0ddb37c94bd4112ec5e9bc",
+    "promptLibrary.folderEmpty": "3043f9fa4d316295c4a6977f9ff3c2f1ea8fb2a1a0bb1822b189495668f4bab9"
   },
   "ja": {
     "settings.appearance.appearance": "3907fa7f80722a6fc58cd8c1bd30abf7638095d6774f183b6e831b7093957d1b",
@@ -12402,7 +12426,19 @@
     "promptLibrary.quickOpen": "c0a66bb62d7cda83638571a345c9aa7a1456f25c82cdd728391387d0aaac3144",
     "promptLibrary.quickUpdateFailed": "2b786f4ed1afb7897089d1dadbd59fbd99b79494dcd0b2e3c30032b77fafe604",
     "promptLibrary.quickRemoveFailed": "85e8e2d0c0ab3b3741fee115fee14096d5613ff5b638f705d437962aa7fe3553",
-    "promptLibrary.quickOpenFailed": "3b19c87a86ed7157fcf066b6305333c312c2fb11f8d28ff76ac1388eb8eea6a4"
+    "promptLibrary.quickOpenFailed": "3b19c87a86ed7157fcf066b6305333c312c2fb11f8d28ff76ac1388eb8eea6a4",
+    "promptLibrary.newSubfolder": "1f054525307b8b570a4009a10b9f9eb371596cae2d5c1806c9583f7c8768d001",
+    "promptLibrary.moveFolderTo": "469c452179af69db8bf86650a618fecab81113d9e265e4524e268d59bc772829",
+    "promptLibrary.folderCycle": "1dd2bb4f36b03d13ebbaac8fb2e2e35f758ed5f2b68063771ffd240095d29c8d",
+    "promptLibrary.folderHasChildren": "6a270f8fcda2b0b5f8ffdff3032cc4b384eed5436914dfce0405989d031918f2",
+    "promptLibrary.folderRoot": "f61dd2542ac99ed535341ccc033dfbd36ea2efaacda7ab37dceb72e57512b8fc",
+    "promptLibrary.hideFolders": "63e6e2ee9502cf3a1b656a98ed2a12979775b5c7faa567dac309b9198f621fcc",
+    "promptLibrary.resizeFolders": "44a3cbd051fbfe25dfa673db54eec9b6b873e2b77c661adb39a9e46a83187d4b",
+    "promptLibrary.recent": "690dbe9dc0993c4256683738fc3fd541cfa96f60d299be33343615dd58179d93",
+    "promptLibrary.folderUpdated": "1bafabfde564c2ff15c63216efeb4c1cbac0c08123ecd4b96864a61bd44b1f76",
+    "promptLibrary.itemsMoved": "f481d89ec365aea844441ce8c870107311e78e011186777d1a17630eeec01ebc",
+    "promptLibrary.searchAllFolders": "169fb6354f56e3b486145678c1ebad03ec77ba5d4e0ddb37c94bd4112ec5e9bc",
+    "promptLibrary.folderEmpty": "3043f9fa4d316295c4a6977f9ff3c2f1ea8fb2a1a0bb1822b189495668f4bab9"
   },
   "de": {
     "settings.appearance.appearance": "3907fa7f80722a6fc58cd8c1bd30abf7638095d6774f183b6e831b7093957d1b",
@@ -16536,7 +16572,19 @@
     "promptLibrary.quickOpen": "c0a66bb62d7cda83638571a345c9aa7a1456f25c82cdd728391387d0aaac3144",
     "promptLibrary.quickUpdateFailed": "2b786f4ed1afb7897089d1dadbd59fbd99b79494dcd0b2e3c30032b77fafe604",
     "promptLibrary.quickRemoveFailed": "85e8e2d0c0ab3b3741fee115fee14096d5613ff5b638f705d437962aa7fe3553",
-    "promptLibrary.quickOpenFailed": "3b19c87a86ed7157fcf066b6305333c312c2fb11f8d28ff76ac1388eb8eea6a4"
+    "promptLibrary.quickOpenFailed": "3b19c87a86ed7157fcf066b6305333c312c2fb11f8d28ff76ac1388eb8eea6a4",
+    "promptLibrary.newSubfolder": "1f054525307b8b570a4009a10b9f9eb371596cae2d5c1806c9583f7c8768d001",
+    "promptLibrary.moveFolderTo": "469c452179af69db8bf86650a618fecab81113d9e265e4524e268d59bc772829",
+    "promptLibrary.folderCycle": "1dd2bb4f36b03d13ebbaac8fb2e2e35f758ed5f2b68063771ffd240095d29c8d",
+    "promptLibrary.folderHasChildren": "6a270f8fcda2b0b5f8ffdff3032cc4b384eed5436914dfce0405989d031918f2",
+    "promptLibrary.folderRoot": "f61dd2542ac99ed535341ccc033dfbd36ea2efaacda7ab37dceb72e57512b8fc",
+    "promptLibrary.hideFolders": "63e6e2ee9502cf3a1b656a98ed2a12979775b5c7faa567dac309b9198f621fcc",
+    "promptLibrary.resizeFolders": "44a3cbd051fbfe25dfa673db54eec9b6b873e2b77c661adb39a9e46a83187d4b",
+    "promptLibrary.recent": "690dbe9dc0993c4256683738fc3fd541cfa96f60d299be33343615dd58179d93",
+    "promptLibrary.folderUpdated": "1bafabfde564c2ff15c63216efeb4c1cbac0c08123ecd4b96864a61bd44b1f76",
+    "promptLibrary.itemsMoved": "f481d89ec365aea844441ce8c870107311e78e011186777d1a17630eeec01ebc",
+    "promptLibrary.searchAllFolders": "169fb6354f56e3b486145678c1ebad03ec77ba5d4e0ddb37c94bd4112ec5e9bc",
+    "promptLibrary.folderEmpty": "3043f9fa4d316295c4a6977f9ff3c2f1ea8fb2a1a0bb1822b189495668f4bab9"
   },
   "fr": {
     "settings.appearance.appearance": "3907fa7f80722a6fc58cd8c1bd30abf7638095d6774f183b6e831b7093957d1b",
@@ -20670,7 +20718,19 @@
     "promptLibrary.quickOpen": "c0a66bb62d7cda83638571a345c9aa7a1456f25c82cdd728391387d0aaac3144",
     "promptLibrary.quickUpdateFailed": "2b786f4ed1afb7897089d1dadbd59fbd99b79494dcd0b2e3c30032b77fafe604",
     "promptLibrary.quickRemoveFailed": "85e8e2d0c0ab3b3741fee115fee14096d5613ff5b638f705d437962aa7fe3553",
-    "promptLibrary.quickOpenFailed": "3b19c87a86ed7157fcf066b6305333c312c2fb11f8d28ff76ac1388eb8eea6a4"
+    "promptLibrary.quickOpenFailed": "3b19c87a86ed7157fcf066b6305333c312c2fb11f8d28ff76ac1388eb8eea6a4",
+    "promptLibrary.newSubfolder": "1f054525307b8b570a4009a10b9f9eb371596cae2d5c1806c9583f7c8768d001",
+    "promptLibrary.moveFolderTo": "469c452179af69db8bf86650a618fecab81113d9e265e4524e268d59bc772829",
+    "promptLibrary.folderCycle": "1dd2bb4f36b03d13ebbaac8fb2e2e35f758ed5f2b68063771ffd240095d29c8d",
+    "promptLibrary.folderHasChildren": "6a270f8fcda2b0b5f8ffdff3032cc4b384eed5436914dfce0405989d031918f2",
+    "promptLibrary.folderRoot": "f61dd2542ac99ed535341ccc033dfbd36ea2efaacda7ab37dceb72e57512b8fc",
+    "promptLibrary.hideFolders": "63e6e2ee9502cf3a1b656a98ed2a12979775b5c7faa567dac309b9198f621fcc",
+    "promptLibrary.resizeFolders": "44a3cbd051fbfe25dfa673db54eec9b6b873e2b77c661adb39a9e46a83187d4b",
+    "promptLibrary.recent": "690dbe9dc0993c4256683738fc3fd541cfa96f60d299be33343615dd58179d93",
+    "promptLibrary.folderUpdated": "1bafabfde564c2ff15c63216efeb4c1cbac0c08123ecd4b96864a61bd44b1f76",
+    "promptLibrary.itemsMoved": "f481d89ec365aea844441ce8c870107311e78e011186777d1a17630eeec01ebc",
+    "promptLibrary.searchAllFolders": "169fb6354f56e3b486145678c1ebad03ec77ba5d4e0ddb37c94bd4112ec5e9bc",
+    "promptLibrary.folderEmpty": "3043f9fa4d316295c4a6977f9ff3c2f1ea8fb2a1a0bb1822b189495668f4bab9"
   },
   "ko": {
     "settings.appearance.appearance": "3907fa7f80722a6fc58cd8c1bd30abf7638095d6774f183b6e831b7093957d1b",
@@ -24804,7 +24864,19 @@
     "promptLibrary.quickOpen": "c0a66bb62d7cda83638571a345c9aa7a1456f25c82cdd728391387d0aaac3144",
     "promptLibrary.quickUpdateFailed": "2b786f4ed1afb7897089d1dadbd59fbd99b79494dcd0b2e3c30032b77fafe604",
     "promptLibrary.quickRemoveFailed": "85e8e2d0c0ab3b3741fee115fee14096d5613ff5b638f705d437962aa7fe3553",
-    "promptLibrary.quickOpenFailed": "3b19c87a86ed7157fcf066b6305333c312c2fb11f8d28ff76ac1388eb8eea6a4"
+    "promptLibrary.quickOpenFailed": "3b19c87a86ed7157fcf066b6305333c312c2fb11f8d28ff76ac1388eb8eea6a4",
+    "promptLibrary.newSubfolder": "1f054525307b8b570a4009a10b9f9eb371596cae2d5c1806c9583f7c8768d001",
+    "promptLibrary.moveFolderTo": "469c452179af69db8bf86650a618fecab81113d9e265e4524e268d59bc772829",
+    "promptLibrary.folderCycle": "1dd2bb4f36b03d13ebbaac8fb2e2e35f758ed5f2b68063771ffd240095d29c8d",
+    "promptLibrary.folderHasChildren": "6a270f8fcda2b0b5f8ffdff3032cc4b384eed5436914dfce0405989d031918f2",
+    "promptLibrary.folderRoot": "f61dd2542ac99ed535341ccc033dfbd36ea2efaacda7ab37dceb72e57512b8fc",
+    "promptLibrary.hideFolders": "63e6e2ee9502cf3a1b656a98ed2a12979775b5c7faa567dac309b9198f621fcc",
+    "promptLibrary.resizeFolders": "44a3cbd051fbfe25dfa673db54eec9b6b873e2b77c661adb39a9e46a83187d4b",
+    "promptLibrary.recent": "690dbe9dc0993c4256683738fc3fd541cfa96f60d299be33343615dd58179d93",
+    "promptLibrary.folderUpdated": "1bafabfde564c2ff15c63216efeb4c1cbac0c08123ecd4b96864a61bd44b1f76",
+    "promptLibrary.itemsMoved": "f481d89ec365aea844441ce8c870107311e78e011186777d1a17630eeec01ebc",
+    "promptLibrary.searchAllFolders": "169fb6354f56e3b486145678c1ebad03ec77ba5d4e0ddb37c94bd4112ec5e9bc",
+    "promptLibrary.folderEmpty": "3043f9fa4d316295c4a6977f9ff3c2f1ea8fb2a1a0bb1822b189495668f4bab9"
   },
   "zh-CN": {
     "settings.appearance.appearance": "3907fa7f80722a6fc58cd8c1bd30abf7638095d6774f183b6e831b7093957d1b",
@@ -28938,7 +29010,19 @@
     "promptLibrary.quickOpen": "c0a66bb62d7cda83638571a345c9aa7a1456f25c82cdd728391387d0aaac3144",
     "promptLibrary.quickUpdateFailed": "2b786f4ed1afb7897089d1dadbd59fbd99b79494dcd0b2e3c30032b77fafe604",
     "promptLibrary.quickRemoveFailed": "85e8e2d0c0ab3b3741fee115fee14096d5613ff5b638f705d437962aa7fe3553",
-    "promptLibrary.quickOpenFailed": "3b19c87a86ed7157fcf066b6305333c312c2fb11f8d28ff76ac1388eb8eea6a4"
+    "promptLibrary.quickOpenFailed": "3b19c87a86ed7157fcf066b6305333c312c2fb11f8d28ff76ac1388eb8eea6a4",
+    "promptLibrary.newSubfolder": "1f054525307b8b570a4009a10b9f9eb371596cae2d5c1806c9583f7c8768d001",
+    "promptLibrary.moveFolderTo": "469c452179af69db8bf86650a618fecab81113d9e265e4524e268d59bc772829",
+    "promptLibrary.folderCycle": "1dd2bb4f36b03d13ebbaac8fb2e2e35f758ed5f2b68063771ffd240095d29c8d",
+    "promptLibrary.folderHasChildren": "6a270f8fcda2b0b5f8ffdff3032cc4b384eed5436914dfce0405989d031918f2",
+    "promptLibrary.folderRoot": "f61dd2542ac99ed535341ccc033dfbd36ea2efaacda7ab37dceb72e57512b8fc",
+    "promptLibrary.hideFolders": "63e6e2ee9502cf3a1b656a98ed2a12979775b5c7faa567dac309b9198f621fcc",
+    "promptLibrary.resizeFolders": "44a3cbd051fbfe25dfa673db54eec9b6b873e2b77c661adb39a9e46a83187d4b",
+    "promptLibrary.recent": "690dbe9dc0993c4256683738fc3fd541cfa96f60d299be33343615dd58179d93",
+    "promptLibrary.folderUpdated": "1bafabfde564c2ff15c63216efeb4c1cbac0c08123ecd4b96864a61bd44b1f76",
+    "promptLibrary.itemsMoved": "f481d89ec365aea844441ce8c870107311e78e011186777d1a17630eeec01ebc",
+    "promptLibrary.searchAllFolders": "169fb6354f56e3b486145678c1ebad03ec77ba5d4e0ddb37c94bd4112ec5e9bc",
+    "promptLibrary.folderEmpty": "3043f9fa4d316295c4a6977f9ff3c2f1ea8fb2a1a0bb1822b189495668f4bab9"
   },
   "zh-TW": {
     "settings.appearance.appearance": "3907fa7f80722a6fc58cd8c1bd30abf7638095d6774f183b6e831b7093957d1b",
@@ -33072,6 +33156,18 @@
     "promptLibrary.quickOpen": "c0a66bb62d7cda83638571a345c9aa7a1456f25c82cdd728391387d0aaac3144",
     "promptLibrary.quickUpdateFailed": "2b786f4ed1afb7897089d1dadbd59fbd99b79494dcd0b2e3c30032b77fafe604",
     "promptLibrary.quickRemoveFailed": "85e8e2d0c0ab3b3741fee115fee14096d5613ff5b638f705d437962aa7fe3553",
-    "promptLibrary.quickOpenFailed": "3b19c87a86ed7157fcf066b6305333c312c2fb11f8d28ff76ac1388eb8eea6a4"
+    "promptLibrary.quickOpenFailed": "3b19c87a86ed7157fcf066b6305333c312c2fb11f8d28ff76ac1388eb8eea6a4",
+    "promptLibrary.newSubfolder": "1f054525307b8b570a4009a10b9f9eb371596cae2d5c1806c9583f7c8768d001",
+    "promptLibrary.moveFolderTo": "469c452179af69db8bf86650a618fecab81113d9e265e4524e268d59bc772829",
+    "promptLibrary.folderCycle": "1dd2bb4f36b03d13ebbaac8fb2e2e35f758ed5f2b68063771ffd240095d29c8d",
+    "promptLibrary.folderHasChildren": "6a270f8fcda2b0b5f8ffdff3032cc4b384eed5436914dfce0405989d031918f2",
+    "promptLibrary.folderRoot": "f61dd2542ac99ed535341ccc033dfbd36ea2efaacda7ab37dceb72e57512b8fc",
+    "promptLibrary.hideFolders": "63e6e2ee9502cf3a1b656a98ed2a12979775b5c7faa567dac309b9198f621fcc",
+    "promptLibrary.resizeFolders": "44a3cbd051fbfe25dfa673db54eec9b6b873e2b77c661adb39a9e46a83187d4b",
+    "promptLibrary.recent": "690dbe9dc0993c4256683738fc3fd541cfa96f60d299be33343615dd58179d93",
+    "promptLibrary.folderUpdated": "1bafabfde564c2ff15c63216efeb4c1cbac0c08123ecd4b96864a61bd44b1f76",
+    "promptLibrary.itemsMoved": "f481d89ec365aea844441ce8c870107311e78e011186777d1a17630eeec01ebc",
+    "promptLibrary.searchAllFolders": "169fb6354f56e3b486145678c1ebad03ec77ba5d4e0ddb37c94bd4112ec5e9bc",
+    "promptLibrary.folderEmpty": "3043f9fa4d316295c4a6977f9ff3c2f1ea8fb2a1a0bb1822b189495668f4bab9"
   }
 }

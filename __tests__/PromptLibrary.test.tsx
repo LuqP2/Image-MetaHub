@@ -16,6 +16,7 @@ vi.mock('react-virtualized-auto-sizer', () => ({ default: ({ children }: { child
 const prompt = (id: string, text: string): SavedPrompt => ({ id, createdAt: 123, sourceCreatedAt: null, positivePrompt: text, negativePrompt: 'bad hands', textBasis: 'authored', source: null, revision: 1, updatedAt: 123, editor: { ...emptyEditor(), title: text } });
 let data: PromptLibrarySnapshot;
 beforeEach(() => {
+  for (const key of ['imh-prompt-sidebar-open', 'imh-prompt-sidebar-width', 'imh-prompt-sidebar-filters', 'image-metahub-prompt-folders-expanded']) localStorage.removeItem(key);
   clearDraft(); data = { prompts: [prompt('one', 'Studio portrait'), prompt('two', 'Golden landscape')], blocks: [] };
   mocks.list.mockReset().mockImplementation(async () => data);
   mocks.mutate.mockReset().mockImplementation(async (command) => { const result = applyMutation(data, command); data = result; return result; });
@@ -963,6 +964,44 @@ describe('integrated Prompt Library', () => {
     expect(await screen.findByRole('button', { name: 'Open Studio portrait' })).toBeTruthy();
   });
 
+  it('browses descendant folders and can search globally without changing the selected folder', async () => {
+    data.folders = [
+      { id: 'portraits', name: 'Portraits' },
+      { id: 'studio', name: 'Studio', parentId: 'portraits' },
+      { id: 'landscape', name: 'Landscape' },
+    ];
+    data.prompts[0].editor!.folderId = 'studio';
+    data.prompts[1].editor!.folderId = 'landscape';
+    render(<PromptLibrary onViewSource={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Portraits' }));
+    expect(screen.getByRole('button', { name: 'Open Studio portrait' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Open Golden landscape' })).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Include subfolders' }));
+    expect(screen.queryByRole('button', { name: 'Open Studio portrait' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Expand folder Portraits' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Studio' }));
+    expect(screen.getByRole('button', { name: 'Open Studio portrait' })).toBeTruthy();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Golden' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Search all folders' }));
+    expect(screen.getByRole('button', { name: 'Open Golden landscape' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Studio' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });
+    expect(screen.getByRole('button', { name: 'Open Studio portrait' })).toBeTruthy();
+  });
+
+  it('moves a prompt through a qualified folder picker and undoes the move', async () => {
+    data.folders = [{ id: 'parent', name: 'Portraits' }, { id: 'studio', name: 'Studio', parentId: 'parent' }];
+    render(<PromptLibrary onViewSource={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Studio portrait' }));
+    const picker = screen.getByRole('combobox', { name: 'Move item to folder' });
+    expect(within(picker).getByRole('option', { name: 'Portraits / Studio' })).toBeTruthy();
+    fireEvent.change(picker, { target: { value: 'studio' } });
+    await screen.findByText('Items moved');
+    expect(data.prompts.find(item => item.id === 'one')?.editor?.folderId).toBe('studio');
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(data.prompts.find(item => item.id === 'one')?.editor?.folderId).toBeUndefined());
+  });
+
   it('organizes prompts with persistent empty folders, single-item moves and safe folder deletion', async () => {
     render(<PromptLibrary onViewSource={vi.fn()} />);
     await screen.findByRole('button', { name: 'Open Studio portrait' });
@@ -1010,7 +1049,7 @@ describe('integrated Prompt Library', () => {
     const first = render(<PromptLibrary onViewSource={vi.fn()} />); await screen.findByRole('button', { name: 'Open Studio portrait' });
     if (kind === 'block') fireEvent.click(screen.getByRole('button', { name: 'Blocks', exact: true }));
     fireEvent.click(screen.getByRole('button', { name: 'Work', exact: true }));
-    fireEvent.click(screen.getByRole('button', { name: `New ${kind}` }));
+    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: `New ${kind}` }));
     fireEvent.change(screen.getByLabelText(kind === 'prompt' ? 'Prompt' : 'Block text'), { target: { value: 'Unsaved item to discard' } });
     fireEvent.click(within(screen.getByRole('region', { name: 'Prompt editor' })).getByRole('button', { name: 'Cancel' }));
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Unsaved changes' })).getByRole('button', { name: 'Discard', exact: true }));

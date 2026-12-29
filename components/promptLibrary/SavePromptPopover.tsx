@@ -121,7 +121,7 @@ export default function SavePromptPopover({ anchor, prompt, status, onClose, onO
 
   const createFolder = () => run('folder', async () => {
     if (!canUseAdvancedPromptLibrary || !folderName?.trim()) return;
-    const id = await useSavedPromptStore.getState().mutate({ action: 'folder-create', name: folderName });
+    const id = await useSavedPromptStore.getState().mutate({ action: 'folder-create', name: folderName, ...(folderId ? { parentId: folderId } : {}) });
     if (!id) throw new Error('Missing created folder');
     setFolderId(id);
     setFolderName(null);
@@ -159,7 +159,7 @@ export default function SavePromptPopover({ anchor, prompt, status, onClose, onO
         </label>
         <PromptFolderPicker folders={folders} value={folderId} onChange={setFolderId} disabled={busy} />
         {canUseAdvancedPromptLibrary && (folderName === null ? (
-          <button type="button" className={buttonClass} disabled={busy} onClick={() => setFolderName('')}>{t('promptLibrary.newFolder')}</button>
+          <button type="button" className={buttonClass} disabled={busy} onClick={() => setFolderName('')}>{t(folderId ? 'promptLibrary.newSubfolder' : 'promptLibrary.newFolder')}</button>
         ) : (
           <div className="space-y-1">
             <input className={fieldClass} aria-label={t('promptLibrary.folderName')} value={folderName} maxLength={100} disabled={busy}

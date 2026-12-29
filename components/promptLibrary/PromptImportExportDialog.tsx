@@ -31,7 +31,9 @@ export default function PromptImportExportDialog({ snapshot, librarySnapshot, fi
   const dialogRef = usePromptDialogFocus(onClose, busy);
   const download = (format: 'json' | 'csv', resolved = false) => {
     try {
-      const text = format === 'json' ? exportJson(exporting) : exportCsv(exporting.prompts, resolved ? new Map(exporting.prompts.map((p) => [p.id, compilePrompt(p)])) : null);
+      const includeEmptyFolders = !librarySnapshot || exportScope === 'library' ||
+        (exportScope === 'current' && !filteredSnapshot && snapshot.prompts.length === librarySnapshot.prompts.length && snapshot.blocks.length === librarySnapshot.blocks.length);
+      const text = format === 'json' ? exportJson(exporting, includeEmptyFolders) : exportCsv(exporting.prompts, resolved ? new Map(exporting.prompts.map((p) => [p.id, compilePrompt(p)])) : null);
       const url = URL.createObjectURL(new Blob([text], { type: format === 'json' ? 'application/json' : 'text/csv;charset=utf-8' }));
       const link = document.createElement('a');
       link.href = url;

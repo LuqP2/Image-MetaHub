@@ -942,7 +942,7 @@ export interface PromptDocument {
   negativeSeparator: string;
   variables: PromptVariable[];
 }
-export interface PromptFolder { id: string; name: string; sortOrder?: number }
+export interface PromptFolder { id: string; name: string; parentId?: string; sortOrder?: number }
 export interface PromptEditorData {
   folderId?: string;
   version: 1;
@@ -968,8 +968,9 @@ export type PromptLibraryItem = SavedPrompt | PromptBlock;
 export type PromptLibraryMutation =
   | { action: 'create' | 'update'; kind: 'prompt' | 'block'; item: Partial<SavedPrompt & PromptBlock>; expectedRevision?: number }
   | { action: 'duplicate' | 'remove'; kind: 'prompt' | 'block'; id: string }
-  | { action: 'bulk'; kind: 'prompt' | 'block'; ids: string[]; addTags?: string[]; removeTags?: string[]; favorite?: boolean; category?: string; folderId?: string }
-  | { action: 'folder-create'; name: string }
+  | { action: 'bulk'; kind: 'prompt' | 'block'; ids: string[]; expectedRevisions?: Record<string, number>; addTags?: string[]; removeTags?: string[]; favorite?: boolean; category?: string; folderId?: string }
+  | { action: 'folder-create'; name: string; parentId?: string }
+  | { action: 'folder-move'; id: string; parentId?: string }
   | { action: 'folder-rename'; id: string; name: string }
   | { action: 'folder-remove'; id: string }
   | { action: 'folder-reorder'; id: string; anchorId: string; after: boolean }
