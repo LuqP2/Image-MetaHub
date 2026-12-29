@@ -10,7 +10,7 @@ import { useSettingsStore } from './store/useSettingsStore';
 import { resolveTheme } from './src/theme/themeRegistry';
 import { useSemanticStore } from './store/useSemanticStore';
 import { useLicenseStore } from './store/useLicenseStore';
-import { initializeSavedPromptSynchronization } from './store/useSavedPromptStore';
+import { initializeSavedPromptSynchronization, useSavedPromptStore } from './store/useSavedPromptStore';
 import { LibraryActivity } from './components/LibraryActivity';
 import { useImageLoader } from './hooks/useImageLoader';
 import { useMetadataMigrations } from './hooks/useMetadataMigrations';
@@ -613,6 +613,10 @@ export default function App() {
   }, []);
   const setGalleryPage = relatedImages ? setRelatedPage : setCurrentPage;
   const [sourcePromptId, setSourcePromptId] = useState<string | null>(null);
+  const openSavedPrompt = useCallback((id: string) => {
+    setSourcePromptId(id);
+    setLibraryView('prompts');
+  }, [setLibraryView]);
   const modelManager = useModelManager();
   const [isA1111GenerateModalOpen, setIsA1111GenerateModalOpen] = useState(false);
   const [isComfyUIGenerateModalOpen, setIsComfyUIGenerateModalOpen] = useState(false);
@@ -3788,6 +3792,14 @@ export default function App() {
             await api.imageViewerWindowAction({ sessionId, action: 'focus-main' });
             break;
           }
+          case 'open-saved-prompt': {
+            const hasPrompt = () => useSavedPromptStore.getState().prompts.some(item => item.id === viewerCommand.promptId);
+            if (!hasPrompt()) await useSavedPromptStore.getState().loadLibrary();
+            if (!hasPrompt()) throw new Error('Saved prompt is unavailable.');
+            openSavedPrompt(viewerCommand.promptId);
+            await api.imageViewerWindowAction({ sessionId, action: 'focus-main' });
+            break;
+          }
           case 'open-comfyui': {
             const image = requireImage(viewerCommand.imageId);
             handleOpenComfyUIWorkflowFromImageModal(session.modalId, image);
@@ -4008,7 +4020,7 @@ export default function App() {
         respond({ success: true });
       })().catch((error) => respond({ success: false, error: error instanceof Error ? error.message : 'Viewer command failed.' }));
     });
-  }, [directoryPathById, generateWithA1111, generateWithComfyUI, handleImageDeleted, openBatchExportModal, handleImageModalNavigate, handleImageRenamed, handleOpenComfyUIWorkflowFromImageModal, handleOpenImageEditorFromImageModal, handleSlideshowStartAcknowledged, openFindSimilar, openLineageImage, openRelatedImages, openImageModals, openTextureMap, reparseViewerImages, resolveModalNavigationImages, textureMapIndex]);
+  }, [openSavedPrompt, directoryPathById, generateWithA1111, generateWithComfyUI, handleImageDeleted, openBatchExportModal, handleImageModalNavigate, handleImageRenamed, handleOpenComfyUIWorkflowFromImageModal, handleOpenImageEditorFromImageModal, handleSlideshowStartAcknowledged, openFindSimilar, openLineageImage, openRelatedImages, openImageModals, openTextureMap, reparseViewerImages, resolveModalNavigationImages, textureMapIndex]);
 
   const footerWindowItems = useMemo(() => {
     return openImageModals
@@ -4319,6 +4331,7 @@ export default function App() {
         />
       ) : hasRightSidebar ? (
         <ImagePreviewSidebar
+          onOpenSavedPrompt={openSavedPrompt}
           width={rightSidebarWidth}
           isResizing={isRightSidebarResizing}
           onResizeStart={handleRightSidebarResizeStart}
@@ -4989,6 +5002,10 @@ export default function App() {
             prefetchPrevious={modal.prefetchPrevious}
             prefetchNext={modal.prefetchNext}
             onClose={() => handleCloseImageModal(modal.modalId, modal.image.id)}
+            onOpenSavedPrompt={id => {
+              handleCloseImageModal(modal.modalId, modal.image.id);
+              openSavedPrompt(id);
+            }}
             onImageDeleted={handleImageDeleted}
             onImageRenamed={handleImageRenamed}
             currentIndex={modal.currentIndex}

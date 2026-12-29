@@ -114,12 +114,12 @@ function Row({ index, style, data }: ListChildComponentProps<RowData>) {
     {data.items.slice(index * data.columns, (index + 1) * data.columns).map(item => <Card key={item.id} item={item} data={data} grid={data.grid} />)}
   </div></div>;
 }
-export default function PromptLibraryBrowser({ onAddToCanvas, all, visible, filters, onFilters, selected, activeId, onOpen, onSelect, onFavorite, selectionMode, onSelectionMode, showFilters, onToggleFilters, compact = false, searchKind, scrollOffset = 0, onScrollOffset, onUse, directBlocks, directPrompts, useBusy, textDrag, organizePrompts, allowManualSort, onReorder, onContextAction, onCopyItem, onFindImages, onAddToCompose, contextNodeActions = true, onContextOpen, canReplaceSelection = false }: Rows & {
+export default function PromptLibraryBrowser({ onAddToCanvas, all, visible, filters, onFilters, selected, activeId, onOpen, onSelect, onFavorite, selectionMode, onSelectionMode, showFilters, onToggleFilters, compact = false, searchKind, scrollOffset = 0, onScrollOffset, reveal, onUse, directBlocks, directPrompts, useBusy, textDrag, organizePrompts, allowManualSort, onReorder, onContextAction, onCopyItem, onFindImages, onAddToCompose, contextNodeActions = true, onContextOpen, canReplaceSelection = false }: Rows & {
   allowManualSort?: boolean;
   all: PromptLibraryItem[]; visible: PromptLibraryItem[]; filters: PromptLibraryFilters;
   onFilters: (filters: PromptLibraryFilters) => void; onSelectionMode: () => void;
   showFilters: boolean; onToggleFilters: () => void;
-  searchKind?: 'prompt' | 'block'; scrollOffset?: number; onScrollOffset?: (offset: number) => void;
+  searchKind?: 'prompt' | 'block'; reveal?: { id: string; request: number }; scrollOffset?: number; onScrollOffset?: (offset: number) => void;
 }) {
   const { t } = useTranslation();
   const browserRef = useRef<HTMLDivElement>(null);
@@ -158,7 +158,13 @@ export default function PromptLibraryBrowser({ onAddToCanvas, all, visible, filt
     <div className="min-h-0 flex-1">
       {!visible.length ? <div className="flex h-full flex-col items-center justify-center gap-2 p-5 text-center text-sm text-gray-400"><Bookmark size={28} /><p>{all.length ? (blockSearch ? t('promptLibrary.noMatchingBlocks') : t('promptLibrary.noMatchingPrompts')) : blockSearch ? t('promptLibrary.noSavedBlocks') : t('promptLibrary.noSavedPrompts')}</p><p className="text-xs">{all.length ? t('promptLibrary.trySearch') : t('promptLibrary.getStarted')}</p></div> : <AutoSizer>{({ width, height }) => {
         const columns = grid ? Math.max(1, Math.floor(width / 230)) : 1;
-        return <FixedSizeList className={compact ? "scrollbar-thin" : undefined} initialScrollOffset={scrollOffset} onScroll={({ scrollOffset: offset }) => onScrollOffset?.(offset)} height={height || 400} width={width || (compact ? "100%" : 400)} itemSize={grid ? 244 : directPrompts || directBlocks ? (compact ? 116 : 140) : 112} itemCount={Math.ceil(visible.length / columns)} itemData={{ ...rows, columns, grid }} itemKey={index => `${columns}:${visible[index * columns].id}`} overscanCount={2}>{Row}</FixedSizeList>;
+        const itemSize = grid ? 244 : directPrompts || directBlocks ? (compact ? 116 : 140) : 112;
+        const revealIndex = reveal ? visible.findIndex(item => item.id === reveal.id) : -1;
+        const revealOffset = Math.min(
+          Math.floor(revealIndex / columns) * itemSize,
+          Math.max(0, Math.ceil(visible.length / columns) * itemSize - (height || 400)),
+        );
+        return <FixedSizeList key={reveal?.request} className={compact ? "scrollbar-thin" : undefined} initialScrollOffset={revealIndex >= 0 ? revealOffset : scrollOffset} onScroll={({ scrollOffset: offset }) => onScrollOffset?.(offset)} height={height || 400} width={width || (compact ? "100%" : 400)} itemSize={itemSize} itemCount={Math.ceil(visible.length / columns)} itemData={{ ...rows, columns, grid }} itemKey={index => `${columns}:${visible[index * columns].id}`} overscanCount={2}>{Row}</FixedSizeList>;
       }}</AutoSizer>}
     </div>
   </div>;

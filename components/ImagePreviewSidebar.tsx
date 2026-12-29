@@ -40,7 +40,7 @@ import { MetadataEditorModal, type MetadataEditorDraft } from './MetadataEditorM
 import BatchExportModal from './BatchExportModal';
 import { hasCompactedRuntimeMetadata, hydrateImageRawMetadata, type RawMetadataHydrationOptions } from '../services/rawMetadataHydration';
 import { useMediaDiagnostics } from '../hooks/useMediaDiagnostics';
-import { usePromptBookmark } from '../hooks/useSavePrompt';
+import SavePromptButton from './promptLibrary/SavePromptButton';
 
 const formatLoRA = (lora: string | LoRAInfo, unknownLabel: string): string => {
   if (typeof lora === 'string') {
@@ -155,6 +155,7 @@ type ContextMenuState = {
 };
 
 interface ImagePreviewSidebarProps {
+  onOpenSavedPrompt?: (id: string) => void | Promise<void>;
   width: number;
   isResizing: boolean;
   onResizeStart: (event: React.PointerEvent<HTMLDivElement>) => void;
@@ -165,6 +166,7 @@ const ImagePreviewSidebar: React.FC<ImagePreviewSidebarProps> = ({
   width,
   isResizing,
   onResizeStart,
+  onOpenSavedPrompt,
   onOpenTextureMap,
 }) => {
   const { t } = useTranslation();
@@ -181,7 +183,6 @@ const ImagePreviewSidebar: React.FC<ImagePreviewSidebarProps> = ({
     setSelectedImage,
   } = useImageStore();
   const recentTags = useImageStore((state) => state.recentTags);
-  const setSuccess = useImageStore((state) => state.setSuccess);
   const setError = useImageStore((state) => state.setError);
   const directories = useImageStore((state) => state.directories);
   const filteredImages = useImageStore((state) => state.filteredImages);
@@ -323,7 +324,6 @@ const ImagePreviewSidebar: React.FC<ImagePreviewSidebarProps> = ({
   // Calculate these BEFORE the early return to maintain hook order
   const nMeta: BaseMetadata | undefined = activeImage?.metadata?.normalizedMetadata;
   const effectiveMetadata = activeImage ? buildEffectiveMetadata(nMeta, shadowMetadata, showOriginal) : undefined;
-  const { isPromptSaved, isBookmarkPending, togglePromptBookmark } = usePromptBookmark(effectiveMetadata?.prompt, effectiveMetadata?.negativePrompt);
   const rawMetadataImage = hydratedRawMetadataImage?.id === activeImage?.id ? hydratedRawMetadataImage : activeImage;
   const ensureFullRawMetadata = useCallback(async (
     options: RawMetadataHydrationOptions = {},
@@ -846,30 +846,15 @@ const ImagePreviewSidebar: React.FC<ImagePreviewSidebarProps> = ({
                 isPrompt
                 onCopy={(v) => copyToClipboard(v, "Prompt")}
                 labelAction={
-                  <button
-                    type="button"
-                    disabled={isBookmarkPending || isShadowLoading || Boolean(shadowError)}
-                    onClick={async () => {
-                      if (!activeImage) return;
-                      try {
-                        const message = await togglePromptBookmark(activeImage, {
-                          directoryPath: activeImageDirectoryPath,
-                          showOriginal,
-                          shadowMetadata,
-                          shadowReady: !isShadowLoading && !shadowError,
-                        });
-                        if (message) setSuccess(message);
-                      } catch (cause) {
-                        setError(cause instanceof Error ? cause.message : t('imageViewer.preview.bookmarkFailed'));
-                      }
-                    }}
-                    className="inline-flex rounded p-0.5 text-accent hover:bg-accent/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40"
-                    title={isPromptSaved ? t('imageViewer.preview.removePrompt') : t('imageViewer.preview.savePrompt')}
-                    aria-label={isPromptSaved ? t('imageViewer.preview.removePrompt') : t('imageViewer.preview.savePrompt')}
-                    aria-pressed={isPromptSaved}
-                  >
-                    <Bookmark size={14} fill={isPromptSaved ? 'currentColor' : 'none'} />
-                  </button>
+                    activeImage && <SavePromptButton
+                      key={JSON.stringify([activeImage.id, effectiveMetadata?.prompt, effectiveMetadata?.negativePrompt])}
+                      image={activeImage}
+                      positive={effectiveMetadata?.prompt}
+                      negative={effectiveMetadata?.negativePrompt}
+                      options={{ directoryPath: activeImageDirectoryPath, showOriginal, shadowMetadata, shadowReady: !isShadowLoading && !shadowError }}
+                      onOpenLibrary={onOpenSavedPrompt}
+                      compact
+                    />
                 }
               />
               <MetadataItem label={t('libraryGallery.negativePrompt')} value={effectiveMetadata?.negativePrompt} isPrompt onCopy={(v) => copyToClipboard(v, "Negative Prompt")} />

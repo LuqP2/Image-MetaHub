@@ -118,6 +118,7 @@ export type ImageViewerCommand =
   | { type: 'focus-main' }
   | { type: 'find-related'; imageId: string; mode: RelatedImagesMode }
   | { type: 'find-similar'; imageId: string }
+  | { type: 'open-saved-prompt'; promptId: string }
   | { type: 'open-comfyui'; imageId: string }
   | { type: 'open-editor'; imageId: string }
   | { type: 'image-deleted'; imageId: string }

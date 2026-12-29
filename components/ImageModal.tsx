@@ -66,7 +66,7 @@ import { getAvifCarrierConflicts } from '../utils/imageMetaHubAvifExtension.mjs'
 import { buildEffectiveMetadata, getEditableMetadataFields, getMetadataNotes } from '../utils/editableMetadata';
 import { eventMatchesKeybinding, isTypingElement } from '../utils/hotkeyUtils';
 import { useShadowMetadata } from '../hooks/useShadowMetadata';
-import { usePromptBookmark } from '../hooks/useSavePrompt';
+import SavePromptButton from './promptLibrary/SavePromptButton';
 import { MetadataEditorModal, type MetadataEditorDraft } from './MetadataEditorModal';
 import BatchExportModal from './BatchExportModal';
 import ImageLineageSection from './ImageLineageSection';
@@ -179,6 +179,7 @@ const getUsableNormalizedMetadata = (image: IndexedImage): BaseMetadata | undefi
 };
 
 interface ImageModalProps {
+  onOpenSavedPrompt?: (id: string) => void | Promise<void>;
   modelCamera?: Model3DCameraState;
   onUseModelCamera?: (camera: Model3DCameraState) => void;
   textureMaps?: IndexedTextureMap[];
@@ -903,6 +904,7 @@ const ImageModal: React.FC<ImageModalProps> = ({
   onOpenComfyUIWorkflow,
   onOpenImageEditor,
   textureMaps,
+  onOpenSavedPrompt,
   onOpenTextureMap,
   onOpenLineageImage,
   onImageDeleted,
@@ -1855,7 +1857,6 @@ const ImageModal: React.FC<ImageModalProps> = ({
   }, [hasShadowEdits, isShadowLoading]);
   const canFindSimilar = Boolean(nMeta?.prompt) && Boolean(onFindSimilar);
   const effectiveMetadata = buildEffectiveMetadata(nMeta, shadowMetadata, showOriginal);
-  const { isPromptSaved, isBookmarkPending, togglePromptBookmark } = usePromptBookmark(effectiveMetadata?.prompt, effectiveMetadata?.negativePrompt);
 
   // The single checkpoint reference (if any) links the "Model" value.
   const checkpointRef = useMemo(
@@ -4553,29 +4554,14 @@ const ImageModal: React.FC<ImageModalProps> = ({
                   isPrompt
                   onCopy={() => copyToClipboard(effectiveMetadata?.prompt || '', t('libraryGallery.prompt'), true)}
                   labelAction={
-                    <button
-                      type="button"
-                      disabled={isBookmarkPending || isShadowLoading || Boolean(shadowError)}
-                      onClick={async () => {
-                        try {
-                          const message = await togglePromptBookmark(liveImage, {
-                            directoryPath,
-                            showOriginal,
-                            shadowMetadata,
-                            shadowReady: !isShadowLoading && !shadowError,
-                          });
-                          if (message) setSuccess(message);
-                        } catch (cause) {
-                          setError(cause instanceof Error ? cause.message : t('imageViewer.preview.bookmarkFailed'));
-                        }
-                      }}
-                      className="inline-flex rounded p-0.5 text-accent hover:bg-accent/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40"
-                      title={isPromptSaved ? t('imageViewer.preview.removePrompt') : t('imageViewer.preview.savePrompt')}
-                      aria-label={isPromptSaved ? t('imageViewer.preview.removePrompt') : t('imageViewer.preview.savePrompt')}
-                      aria-pressed={isPromptSaved}
-                    >
-                      <Bookmark size={14} fill={isPromptSaved ? 'currentColor' : 'none'} />
-                    </button>
+                    <SavePromptButton
+                      key={JSON.stringify([liveImage.id, effectiveMetadata?.prompt, effectiveMetadata?.negativePrompt])}
+                      image={liveImage}
+                      positive={effectiveMetadata?.prompt}
+                      negative={effectiveMetadata?.negativePrompt}
+                      options={{ directoryPath: directoryPath, showOriginal, shadowMetadata, shadowReady: !isShadowLoading && !shadowError }}
+                      onOpenLibrary={onOpenSavedPrompt}
+                    />
                   }
                 />
                 <MetadataItem label={t('libraryGallery.negativePrompt')} value={effectiveMetadata?.negativePrompt} isPrompt onCopy={() => copyToClipboard(effectiveMetadata?.negativePrompt || '', t('libraryGallery.negativePrompt'), true)} />
@@ -5538,6 +5524,7 @@ export default React.memo(ImageModal, (prevProps, nextProps) => {
 
   const propsEqual =
     prevProps.textureMaps === nextProps.textureMaps &&
+    prevProps.onOpenSavedPrompt === nextProps.onOpenSavedPrompt &&
     prevProps.onOpenTextureMap === nextProps.onOpenTextureMap &&
     prevProps.onOpenLineageImage === nextProps.onOpenLineageImage &&
     prevProps.image.id === nextProps.image.id &&

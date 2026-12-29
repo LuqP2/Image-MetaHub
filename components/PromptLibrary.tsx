@@ -85,6 +85,7 @@ export default function PromptLibrary({ onViewSource, onFindImages, onOpenCanvas
     });
   }, [selectedPromptId]);
   const handledSource = useRef<string | null>(null);
+  const [reveal, setReveal] = useState<{ id: string; request: number }>();
   useEffect(() => {
     if (!sourcePromptId) { handledSource.current = null; return; }
     if (handledSource.current === sourcePromptId) return;
@@ -93,7 +94,12 @@ export default function PromptLibrary({ onViewSource, onFindImages, onOpenCanvas
     change(() => {
       setEditing(null);
       setKind('prompt');
+      setFolderId('all');
+      setFilters(emptyFilters);
+      setSelectionMode(false);
+      setSelected(new Set());
       select(sourcePromptId);
+      setReveal({ id: sourcePromptId, request: navigationRequest.current });
       setShowDuplicates(false);
       dirty.current = false;
     });
@@ -253,7 +259,7 @@ export default function PromptLibrary({ onViewSource, onFindImages, onOpenCanvas
     <div className="relative flex min-h-0 min-w-0 flex-1 gap-3">
       {showFilters && (!editing || editing.id) && <div className="absolute inset-y-0 left-0 z-10 w-60 bg-gray-950 lg:static lg:shrink-0"><PromptLibraryFiltersPanel all={all} kind={kind} filters={filters} onChange={setBrowseFilters} onClose={() => setShowFilters(false)} /></div>}
       <div className={`min-h-0 min-w-0 flex-1 ${editing || active ? 'hidden lg:block' : ''} ${editing && !editing.id ? 'lg:!hidden' : ''}`}>
-        {isLoading && !all.length ? <p>{t('promptLibrary.loadingSaved')}</p> : <PromptLibraryBrowser organizePrompts={kind === 'prompt'} allowManualSort={allowManualSort}
+        {isLoading && !all.length ? <p>{t('promptLibrary.loadingSaved')}</p> : <PromptLibraryBrowser reveal={reveal} organizePrompts={kind === 'prompt'} allowManualSort={allowManualSort}
           onReorder={allowManualSort && filters.sort === 'manual' ? reorderPrompt : undefined} onAddToCanvas={item => change(() => { const latest = useSavedPromptStore.getState().prompts.find(prompt => prompt.id === item.id); if (!latest) { setActionError('promptLibrary.promptMissing'); return; } setCanvasValues({}); setCanvasPrompt(latest); })} onAddToCompose={addToCompose} all={all} visible={visible} filters={filters} onFilters={setBrowseFilters} selected={selected} selectionMode={selectionMode} onSelectionMode={() => { setSelectionMode(!selectionMode); setSelected(new Set()); }} activeId={editing?.id || active?.id} contextNodeActions={false} onFindImages={onFindImages ? findImages : undefined} onCopyItem={item => void copyItem(item)} onContextAction={(item, action) => {
           if (action === 'edit') change(() => { void editLatest(item.id, 'text' in item ? 'block' : 'prompt'); });
           else if (action === 'duplicate') change(() => { void run({ action: 'duplicate', kind, id: item.id }).then(result => { if (result.success) { setEditing(null); select(result.id || null); setShowDuplicates(false); dirty.current = false; } }); });
