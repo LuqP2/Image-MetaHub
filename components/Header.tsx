@@ -317,7 +317,7 @@ const Header: React.FC<HeaderProps> = ({
       };
     }
     return {
-      label: t('settings.license.free'),
+      label: canStartTrial ? t('shell.tryProFree') : t('settings.license.free'),
       classes: 'border-amber-700/30 bg-amber-500/10 text-amber-200 hover:border-amber-600/40 hover:bg-amber-500/15 hover:text-amber-100',
     };
   })();
@@ -393,7 +393,7 @@ const Header: React.FC<HeaderProps> = ({
           {!isPro && !isTrialActive && (
             <button
               onClick={onOpenLicense}
-              className={`app-top-pill shrink-0 text-[10px] uppercase tracking-[0.18em] ${statusConfig.classes}`}
+              className={`app-top-pill shrink-0 whitespace-nowrap text-[10px] uppercase tracking-[0.12em] ${statusConfig.classes}`}
               title={isFree
                 ? (canStartTrial ? t('shell.startTrial') : t('settings.license.activateLicense'))
                 : licenseValidity ?? t('shell.manageLicense')}
@@ -503,11 +503,11 @@ const Header: React.FC<HeaderProps> = ({
           </button>
 
           {!isPro && (
-            <div className={`${canExtendTrial ? 'flex' : 'hidden lg:flex'} flex-col items-center gap-0.5`}>
+            <div className="flex flex-col items-center gap-0.5">
               <button
                 type="button"
                 onClick={() => setIsPlanSelectorOpen(true)}
-                className="app-top-pill h-9 border-amber-700/30 bg-amber-500/10 px-3 text-xs font-semibold text-amber-200 hover:border-amber-600/40 hover:bg-amber-500/15 hover:text-amber-100"
+                className="app-top-pill h-9 whitespace-nowrap border-amber-700/30 bg-amber-500/10 px-3 text-xs font-semibold text-amber-200 hover:border-amber-600/40 hover:bg-amber-500/15 hover:text-amber-100"
               >
                 {t('shell.getPro')}
               </button>

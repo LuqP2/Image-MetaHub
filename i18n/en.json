@@ -1536,6 +1536,7 @@
   "shell.checkingLicense": "Checking license",
   "shell.trial": "Trial • {days, plural, one {# day left} other {# days left}}",
   "shell.startTrial": "Start trial or activate license",
+  "shell.tryProFree": "Try Pro Free",
   "shell.manageLicense": "Manage license and status",
   "shell.getPro": "Get Pro",
   "shell.extendTrial": "Activate {days} extra trial days",

@@ -1501,6 +1501,7 @@
   "shell.checkingLicense": "Comprobando licencia",
   "shell.trial": "Prueba • {days, plural, one {queda # día} other {quedan # días}}",
   "shell.startTrial": "Iniciar prueba o activar licencia",
+  "shell.tryProFree": "Probar Pro gratis",
   "shell.manageLicense": "Gestionar licencia y estado",
   "shell.getPro": "Obtener Pro",
   "shell.extendTrial": "Activar {days} días adicionales de prueba",

@@ -1501,6 +1501,7 @@
   "shell.checkingLicense": "Vérification de la licence",
   "shell.trial": "Essai • {days, plural, one {# jour restant} other {# jours restants}}",
   "shell.startTrial": "Démarrer un essai ou activer une licence",
+  "shell.tryProFree": "Essai Pro gratuit",
   "shell.manageLicense": "Gérer la licence et son état",
   "shell.getPro": "Obtenir Pro",
   "shell.extendTrial": "Activer {days} jours d’essai supplémentaires",

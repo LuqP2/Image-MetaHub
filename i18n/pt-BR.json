@@ -1504,6 +1504,7 @@
   "shell.checkingLicense": "Verificando licença",
   "shell.trial": "Teste • {days, plural, one {resta # dia} other {restam # dias}}",
   "shell.startTrial": "Iniciar teste ou ativar licença",
+  "shell.tryProFree": "Testar Pro grátis",
   "shell.manageLicense": "Gerenciar licença e status",
   "shell.getPro": "Obter Pro",
   "shell.extendTrial": "Ativar mais {days} dias de teste",

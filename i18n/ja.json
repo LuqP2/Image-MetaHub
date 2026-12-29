@@ -1501,6 +1501,7 @@
   "shell.checkingLicense": "ライセンスを確認中",
   "shell.trial": "体験版 • 残り{days, plural, other {#日}}",
   "shell.startTrial": "体験版を開始またはライセンスを有効化",
+  "shell.tryProFree": "Proを無料で試す",
   "shell.manageLicense": "ライセンスと状態を管理",
   "shell.getPro": "Proを入手",
   "shell.extendTrial": "体験期間を{days}日延長",
