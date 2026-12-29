@@ -13,7 +13,18 @@ export function createSelectionField(text: string, names: string[]): PromptVaria
 export function usePromptSelectionMenu() {
   const { t } = useTranslation();
   const [selection, setSelection] = useState<{ text: string; before: string; start: number; end: number; element: HTMLTextAreaElement; x: number; y: number; extract?: (text: string) => void; create?: (text: string, start: number, end: number) => void } | null>(null);
-  useEffect(() => { if (!selection) return; const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setSelection(null); }; window.addEventListener('keydown', close); return () => window.removeEventListener('keydown', close); }, [selection]);
+  useEffect(() => {
+    if (!selection) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      setSelection(null);
+    };
+    // The selected textarea keeps focus while the menu is open.
+    window.addEventListener('keydown', close, true);
+    return () => window.removeEventListener('keydown', close, true);
+  }, [selection]);
   const open = (event: React.MouseEvent<HTMLTextAreaElement>, extract: ((text: string) => void) | undefined, create?: (text: string, start: number, end: number) => void) => {
     const element = event.currentTarget, start = element.selectionStart, end = element.selectionEnd;
     const text = element.value.slice(start, end);

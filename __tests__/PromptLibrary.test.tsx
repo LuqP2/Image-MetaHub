@@ -904,6 +904,31 @@ describe('integrated Prompt Library', () => {
     fireEvent.contextMenu(card); fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
     expect(screen.getByLabelText('Prompt')).toBeTruthy();
   });
+  it.each([false, true])('dismisses the composition menu before leaving the editor, dirty=%s', async dirty => {
+    const prompt = data.prompts[0];
+    prompt.editor!.document = makeDocument(prompt.positivePrompt, prompt.negativePrompt);
+    render(<PromptLibrary onViewSource={vi.fn()} />);
+    await editItem('Studio portrait');
+
+    const part = screen.getByLabelText('positive part 1') as HTMLTextAreaElement;
+    if (dirty) fireEvent.change(part, { target: { value: 'Changed composition' } });
+    part.focus();
+    part.setSelectionRange(0, 6);
+    fireEvent.contextMenu(part);
+    expect(screen.getByRole('menu', { name: 'Selected text actions' })).toBeTruthy();
+    expect(document.activeElement).toBe(part);
+
+    fireEvent.keyDown(part, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Prompt editor' })).toBeTruthy();
+    expect(part.value).toBe(dirty ? 'Changed composition' : 'Studio portrait');
+
+    fireEvent.keyDown(part, { key: 'Escape' });
+    if (dirty) expect(screen.getByRole('dialog', { name: 'Unsaved changes' })).toBeTruthy();
+    else expect(screen.queryByRole('region', { name: 'Prompt editor' })).toBeNull();
+  });
+
   it('turns selected text into a field and preserves the rendered text through its default', async () => {
     render(<PromptLibrary onViewSource={vi.fn()} />); await editItem('Studio portrait');
     const text = screen.getByLabelText('Prompt') as HTMLTextAreaElement;
