@@ -1501,6 +1501,7 @@
   "shell.checkingLicense": "正在检查许可证",
   "shell.trial": "试用版 • {days, plural, other {剩余 # 天}}",
   "shell.startTrial": "开始试用或激活许可证",
+  "shell.tryProFree": "免费试用 Pro",
   "shell.manageLicense": "管理许可证和状态",
   "shell.getPro": "获取 Pro",
   "shell.extendTrial": "额外激活 {days} 天试用期",
