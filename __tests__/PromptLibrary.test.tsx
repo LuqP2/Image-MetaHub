@@ -325,9 +325,14 @@ describe('integrated Prompt Library', () => {
     fireEvent.change(screen.getByLabelText(kind === 'block' ? 'Block text' : 'Prompt'), { target: { value: 'Draft to keep' } });
     const oldId = kind === 'block' ? 'fields' : 'one';
     const title = kind === 'block' ? 'Hair and clothes' : 'Studio portrait';
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
-    fireEvent.contextMenu(screen.getByRole('button', { name: `Open ${title}` }).closest('article')!);
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    act(() => {
+      data = {
+        ...data,
+        prompts: data.prompts.filter(item => item.id !== oldId),
+        blocks: data.blocks.filter(item => item.id !== oldId),
+      };
+      useSavedPromptStore.setState({ prompts: data.prompts, blocks: data.blocks });
+    });
     await screen.findByText('This saved item was deleted. Save a copy to keep your draft.');
     expect((screen.getByLabelText(kind === 'block' ? 'Block text' : 'Prompt') as HTMLTextAreaElement).value).toBe('Draft to keep');
     expect((screen.getByRole('button', { name: kind === 'block' ? 'Save block' : 'Save', exact: true }) as HTMLButtonElement).disabled).toBe(true);
@@ -338,18 +343,19 @@ describe('integrated Prompt Library', () => {
     expect('text' in saved ? saved.text : saved.positivePrompt).toBe('Draft to keep');
     expect((kind === 'block' ? data.blocks : data.prompts).some(item => item.id === oldId)).toBe(false);
   });
-  it.each(['prompt', 'block'] as const)('edits a saved %s in its existing details panel and keeps the browser beside it', async kind => {
+  it.each(['prompt', 'block'] as const)('edits a saved %s in the dedicated editor and returns to its details', async kind => {
     data.blocks = [fieldBlock()];
     if (kind === 'block') await openFieldBlock();
     else { render(<PromptLibrary onViewSource={vi.fn()} />); fireEvent.click(await screen.findByRole('button', { name: 'Open Studio portrait' })); }
     const panel = screen.getByLabelText('Selected library item');
     const panelClass = panel.className;
     fireEvent.click(screen.getByRole('button', { name: 'Edit content' }));
-    expect(screen.getByRole('region', { name: 'Prompt editor' }).parentElement).toBe(panel);
-    expect(panel.className).toBe(panelClass);
-    expect(screen.getByRole('button', { name: kind === 'block' ? 'Open Hair and clothes' : 'Open Studio portrait' })).toBeTruthy();
-    fireEvent.change(screen.getByLabelText(kind === 'block' ? 'Block text' : 'Prompt'), { target: { value: 'Edited in place' } });
-    fireEvent.click(screen.getByRole('button', { name: kind === 'block' ? 'Save block' : 'Save' }));
+    expect(screen.getByRole('region', { name: 'Prompt editor' })).toBeTruthy();
+    expect(screen.queryByLabelText('Selected library item')).toBeNull();
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    const content = screen.getByLabelText(kind === 'block' ? 'Block text' : 'Prompt');
+    fireEvent.change(content, { target: { value: 'Edited in place' } });
+    fireEvent.keyDown(content, { key: 's', ctrlKey: true });
     await screen.findByRole('region', { name: 'Prompt details' });
     expect(screen.getByLabelText('Selected library item').className).toBe(panelClass);
     expect(kind === 'block' ? data.blocks[0].text : data.prompts.find(entry => entry.id === 'one')!.positivePrompt).toBe('Edited in place');
@@ -540,7 +546,9 @@ describe('integrated Prompt Library', () => {
   });
   it('discards only the draft when cancelling an edit', async () => {
     render(<PromptLibrary onViewSource={vi.fn()} />); await editItem('Studio portrait');
+    fireEvent.click(screen.getByRole('button', { name: 'Show result' }));
     expect(screen.getByRole('complementary', { name: 'Composition result' })).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('complementary', { name: 'Composition result' })).getByRole('button', { name: 'Close' }));
     fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'changed draft' } });
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Unsaved changes' })).getByRole('button', { name: 'Discard' }));
@@ -705,7 +713,7 @@ describe('integrated Prompt Library', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Library tools' }));
     expect((screen.getByRole('button', { name: 'Random' }) as HTMLButtonElement).disabled).toBe(true);
   });
-  it('searches metadata and negative text, edits in-place, and copies both channels', async () => {
+  it('searches metadata and negative text, restores the query after editing, and copies both channels', async () => {
     data.prompts[0].editor!.metadata.model = 'Flux'; render(<PromptLibrary onViewSource={vi.fn()} />);
     await screen.findByRole('button', { name: 'Open Studio portrait' });
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'flux "bad hands"' } });
@@ -717,7 +725,9 @@ describe('integrated Prompt Library', () => {
     await waitFor(() => expect(mocks.copy).toHaveBeenCalledWith('Studio portrait\nNegative prompt: bad hands'));
     fireEvent.click(screen.getByRole('button', { name: 'Edit content' }));
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'My portrait' } }); fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await screen.findByRole('button', { name: 'Open My portrait' }); expect(data.prompts.find((p) => p.id === 'one')?.revision).toBe(2);
+    await screen.findByRole('button', { name: 'Open My portrait' });
+    expect(screen.getByRole('searchbox')).toHaveProperty('value', 'flux "bad hands"');
+    expect(data.prompts.find((p) => p.id === 'one')?.revision).toBe(2);
   });
   it('creates a negative-only prompt on Free and gates advanced creation', async () => {
     mocks.advanced = false; render(<PromptLibrary onViewSource={vi.fn()} />); fireEvent.click(screen.getByRole('button', { name: 'New prompt' }));
@@ -726,21 +736,58 @@ describe('integrated Prompt Library', () => {
     fireEvent.change(screen.getByLabelText('Negative prompt'), { target: { value: 'negative only' } }); expect((screen.getByRole('button', { name: 'Add field', hidden: true }) as HTMLButtonElement).disabled).toBe(true); fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(data.prompts.some((p) => p.positivePrompt === '' && p.negativePrompt === 'negative only')).toBe(true));
   });
-  it('guards unsaved navigation and resumes after saving', async () => {
-    render(<PromptLibrary onViewSource={vi.fn()} />); await editItem('Studio portrait');
-    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Changed' } }); fireEvent.click(screen.getByRole('button', { name: 'Open Golden landscape' }));
-    fireEvent.click(within(screen.getByRole('dialog', { name: 'Unsaved changes' })).getByRole('button', { name: 'Cancel' }));
-    expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('Changed'); fireEvent.click(screen.getByRole('button', { name: 'Open Golden landscape' }));
+  it('guards leaving with Escape and restores the grid after saving', async () => {
+    render(<PromptLibrary onViewSource={vi.fn()} />);
+    await screen.findByRole('button', { name: 'Open Studio portrait' });
+    fireEvent.click(screen.getByRole('button', { name: 'Grid view' }));
+    fireEvent.doubleClick(screen.getByRole('button', { name: 'Open Studio portrait' }));
+    const title = await screen.findByLabelText('Title');
+    fireEvent.change(title, { target: { value: 'Changed' } });
+    fireEvent.keyDown(title, { key: 'Escape' });
+    const dialog = screen.getByRole('dialog', { name: 'Unsaved changes' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(title).toHaveProperty('value', 'Changed');
+    fireEvent.keyDown(title, { key: 'Escape' });
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }));
     await screen.findByRole('region', { name: 'Prompt details' });
-    fireEvent.click(screen.getByRole('button', { name: 'Edit content' }));
-    expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('Golden landscape');
+    expect(screen.getByRole('button', { name: 'Grid view' }).getAttribute('aria-pressed')).toBe('true');
     expect(data.prompts.find((p) => p.id === 'one')?.editor?.title).toBe('Changed');
+  });
+  it('restores the virtual list scroll offset after closing the editor', async () => {
+    data.prompts = Array.from({ length: 30 }, (_, index) => ({
+      ...prompt('scroll-' + index, 'Scroll item ' + index),
+      createdAt: 100 - index,
+    }));
+    render(<PromptLibrary onViewSource={vi.fn()} />);
+    const card = await screen.findByRole('button', { name: 'Open Scroll item 0' });
+    const list = card.closest<HTMLElement>('div[style*="will-change"]')!;
+    Object.defineProperties(list, { clientHeight: { value: 500 }, scrollHeight: { value: 3360 } });
+    fireEvent.scroll(list, { target: { scrollTop: 224 } });
+    await editItem('Scroll item 2');
+    fireEvent.click(within(screen.getByRole('region', { name: 'Prompt editor' })).getByRole('button', { name: 'Cancel' }));
+    const restored = await screen.findByRole('button', { name: 'Open Scroll item 2' });
+    expect(restored.closest<HTMLElement>('div[style*="will-change"]')?.scrollTop).toBe(224);
+  });
+  it('saves a copy from the keyboard and offers to locate it outside the current search', async () => {
+    render(<PromptLibrary onViewSource={vi.fn()} />);
+    await screen.findByRole('button', { name: 'Open Studio portrait' });
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'bad hands' } });
+    await editItem('Studio portrait');
+    const title = screen.getByLabelText('Title');
+    fireEvent.change(title, { target: { value: 'Variant' } });
+    fireEvent.change(screen.getByLabelText('Negative prompt'), { target: { value: 'soft blur' } });
+    fireEvent.keyDown(title, { key: 'S', ctrlKey: true, shiftKey: true });
+    const locate = await screen.findByRole('button', { name: 'Open Variant Copy' });
+    expect(screen.getByRole('searchbox')).toHaveProperty('value', 'bad hands');
+    expect(data.prompts.find(p => p.id === 'one')?.editor?.title).toBe('Studio portrait');
+    expect(data.prompts.find(p => p.editor?.title === 'Variant Copy')?.negativePrompt).toBe('soft blur');
+    fireEvent.click(locate);
+    expect(screen.getByRole('region', { name: 'Prompt details' })).toBeTruthy();
   });
   it('recovers unsaved edits when the Library section remounts', async () => {
     const view = render(<PromptLibrary onViewSource={vi.fn()} />); await editItem('Studio portrait');
     fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'draft only' } }); view.unmount(); render(<PromptLibrary onViewSource={vi.fn()} />);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Open Studio portrait' })).toBeTruthy()); expect((screen.getByLabelText('Prompt') as HTMLTextAreaElement).value).toBe('draft only'); expect(mocks.mutate).not.toHaveBeenCalled();
+    await screen.findByRole('region', { name: 'Prompt editor' }); expect((screen.getByLabelText('Prompt') as HTMLTextAreaElement).value).toBe('draft only'); expect(mocks.mutate).not.toHaveBeenCalled();
   });
   it.each(['Save', 'Discard', 'Cancel'] as const)('guards a restored block draft when opening a Canvas source: %s', async action => {
     data.blocks = [fieldBlock()];
@@ -773,7 +820,7 @@ describe('integrated Prompt Library', () => {
     render(<PromptLibrary onViewSource={vi.fn()} />); await editItem('Studio portrait');
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Draft' } });
     mocks.mutate.mockRejectedValueOnce(new Error('Disk full'));
-    fireEvent.click(screen.getByRole('button', { name: 'Open Golden landscape' }));
+    fireEvent.keyDown(screen.getByLabelText('Title'), { key: 'Escape' });
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }));
     await screen.findByText('Disk full'); expect(screen.queryByRole('dialog')).toBeNull();
     expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('Draft');
@@ -785,9 +832,15 @@ describe('integrated Prompt Library', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Open Template' })); fireEvent.change(screen.getByLabelText('Subject *'), { target: { value: 'world' } }); fireEvent.click(screen.getByRole('button', { name: 'Copy prompt' }));
     await waitFor(() => expect(mocks.copy).toHaveBeenCalledWith('Hello world')); fireEvent.click(screen.getByRole('button', { name: 'Edit content' }));
     expect(screen.getAllByRole('button', { name: /Add (prompt|negative) text/ }).every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Select', hidden: true })); fireEvent.click(screen.getByLabelText('Select Template')); fireEvent.click(screen.getByRole('button', { name: 'Add tags' })); expect(mocks.gate).toHaveBeenCalled(); expect(mocks.mutate).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Done selecting', hidden: true }));
-    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Renamed template' } }); fireEvent.click(screen.getByRole('button', { name: 'Save' })); await screen.findByRole('button', { name: 'Open Renamed template' });
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Renamed template' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByRole('button', { name: 'Open Renamed template' });
+    mocks.mutate.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Select', hidden: true }));
+    fireEvent.click(screen.getByLabelText('Select Renamed template'));
+    fireEvent.click(screen.getByRole('button', { name: 'Add tags' }));
+    expect(mocks.gate).toHaveBeenCalled();
+    expect(mocks.mutate).not.toHaveBeenCalled();
   });
   it('updates and reorders only a chosen snapshot instance', async () => {
     const block = { id: 'block', createdAt: 1, updatedAt: 1, revision: 1, text: 'soft light', editor: { ...emptyEditor(), title: 'Light' } };
@@ -895,116 +948,33 @@ describe('integrated Prompt Library', () => {
     expect(data.prompts[0].editor?.folderId).toBeUndefined();
   });
 
-  it.each((['prompt', 'block'] as const).flatMap(kind => (['Save', 'Discard', 'Cancel'] as const).map(decision => ({ kind, decision }))))('guards deleting a folder before mutating a dirty $kind: $decision', async ({ kind, decision }) => {
+  it.each(['prompt', 'block'] as const)('preserves the folder when closing the dedicated %s editor', async kind => {
     data.folders = [{ id: 'work', name: 'Work' }];
     data.prompts[0].editor!.folderId = 'work';
     data.blocks = [{ ...fieldBlock(), editor: { ...fieldBlock().editor, folderId: 'work' } }];
-    const saved = () => kind === 'prompt' ? data.prompts[0] : data.blocks[0];
-    const originalText = kind === 'prompt' ? data.prompts[0].positivePrompt : data.blocks[0].text;
     render(<PromptLibrary onViewSource={vi.fn()} />);
     await screen.findByRole('button', { name: 'Open Studio portrait' });
     if (kind === 'block') fireEvent.click(screen.getByRole('button', { name: 'Blocks', exact: true }));
     fireEvent.click(screen.getByRole('button', { name: 'Work', exact: true }));
     await editItem(kind === 'prompt' ? 'Studio portrait' : 'Hair and clothes');
-    fireEvent.change(screen.getByLabelText(kind === 'prompt' ? 'Prompt' : 'Block text'), { target: { value: 'Draft before deletion' } });
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Delete folder' }));
-    const dialog = screen.getByRole('dialog', { name: 'Unsaved changes' });
-    expect(data.folders).toHaveLength(1);
-    expect(saved().editor?.folderId).toBe('work');
+    const editor = screen.getByRole('region', { name: 'Prompt editor' });
+    fireEvent.change(screen.getByLabelText(kind === 'prompt' ? 'Prompt' : 'Block text'), { target: { value: 'Draft' } });
+    expect(screen.queryByRole('button', { name: 'Delete folder' })).toBeNull();
+    fireEvent.click(within(editor).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Discard' }));
+    expect(screen.getByRole('button', { name: 'Work', exact: true }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('region', { name: 'Prompt details' })).toBeTruthy();
     expect(mocks.mutate).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole('button', { name: decision, exact: true }));
-    if (decision === 'Cancel') {
-      expect(data.folders).toHaveLength(1); expect(mocks.mutate).not.toHaveBeenCalled();
-      expect((screen.getByLabelText(kind === 'prompt' ? 'Prompt' : 'Block text') as HTMLTextAreaElement).value).toBe('Draft before deletion');
-      fireEvent.click(within(screen.getByRole('region', { name: 'Prompt editor' })).getByRole('button', { name: kind === 'block' ? 'Save block' : 'Save', exact: true }));
-      await waitFor(() => expect(mocks.mutate).toHaveBeenCalledTimes(1));
-      expect(saved().editor?.folderId).toBe('work');
-    } else {
-      await waitFor(() => expect(data.folders).toEqual([]));
-      expect(saved().editor?.folderId).toBeUndefined();
-      expect(screen.queryByRole('region', { name: 'Prompt editor' })).toBeNull();
-      expect(mocks.mutate.mock.calls.map(([command]) => command.action)).toEqual(decision === 'Save' ? ['update', 'folder-remove'] : ['folder-remove']);
-    }
-    expect(kind === 'prompt' ? data.prompts[0].positivePrompt : data.blocks[0].text).toBe(decision === 'Discard' ? originalText : 'Draft before deletion');
-    expect(screen.queryByRole('alert')).toBeNull();
-  });
-  it('retains the folder and saveable draft when saving before folder deletion fails', async () => {
-    data.folders = [{ id: 'work', name: 'Work' }]; data.prompts[0].editor!.folderId = 'work';
-    render(<PromptLibrary onViewSource={vi.fn()} />); await screen.findByRole('button', { name: 'Open Studio portrait' });
-    fireEvent.click(screen.getByRole('button', { name: 'Work', exact: true }));
-    await editItem('Studio portrait'); fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'Keep my draft' } });
-    vi.spyOn(window, 'confirm').mockReturnValue(true); mocks.mutate.mockRejectedValueOnce(new Error('Save unavailable'));
-    fireEvent.click(screen.getByRole('button', { name: 'Delete folder' }));
-    fireEvent.click(within(screen.getByRole('dialog', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save', exact: true }));
-    await screen.findByText('Save unavailable');
-    expect(data.folders).toHaveLength(1); expect(data.prompts[0].editor?.folderId).toBe('work');
-    expect(mocks.mutate.mock.calls.map(([command]) => command.action)).toEqual(['update']);
-    expect((screen.getByLabelText('Prompt') as HTMLTextAreaElement).value).toBe('Keep my draft');
-    fireEvent.click(within(screen.getByRole('region', { name: 'Prompt editor' })).getByRole('button', { name: 'Save', exact: true }));
-    await waitFor(() => expect(data.prompts[0].positivePrompt).toBe('Keep my draft'));
-    expect(data.folders).toHaveLength(1);
-  });
-  it('saves a new draft before removing its selected folder', async () => {
-    data.folders = [{ id: 'work', name: 'Work' }];
-    render(<PromptLibrary onViewSource={vi.fn()} />); await screen.findByRole('button', { name: 'Open Studio portrait' });
-    fireEvent.click(screen.getByRole('button', { name: 'Work', exact: true }));
-    fireEvent.click(screen.getByRole('button', { name: 'New prompt' }));
-    fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'New draft before deletion' } });
-    vi.spyOn(window, 'confirm').mockReturnValue(true); fireEvent.click(screen.getByRole('button', { name: 'Delete folder' }));
-    expect(mocks.mutate).not.toHaveBeenCalled();
-    fireEvent.click(within(screen.getByRole('dialog', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save', exact: true }));
-    await waitFor(() => expect(data.folders).toEqual([]));
-    expect(data.prompts.find(item => item.positivePrompt === 'New draft before deletion')?.editor?.folderId).toBeUndefined();
-    expect(data.prompts).toHaveLength(3);
-    expect(mocks.mutate.mock.calls.map(([command]) => command.action)).toEqual(['create', 'folder-remove']);
-    expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it.each((['prompt', 'block'] as const).flatMap(kind => (['Discard', 'Save', 'Cancel'] as const).map(decision => ({ kind, decision }))))('finishes folder navigation from a dirty $kind with $decision', async ({ kind, decision }) => {
-    data.folders = [{ id: 'work', name: 'Work' }, { id: 'other', name: 'Other' }];
-    data.prompts[0].editor!.folderId = 'work';
-    data.blocks = [{ ...fieldBlock(), editor: { ...fieldBlock().editor, folderId: 'work' } }];
-    const savedText = () => kind === 'prompt' ? data.prompts[0].positivePrompt : data.blocks[0].text;
-    const original = savedText();
-    const title = kind === 'prompt' ? 'Studio portrait' : 'Hair and clothes';
-    const field = kind === 'prompt' ? 'Prompt' : 'Block text';
-    render(<PromptLibrary onViewSource={vi.fn()} />); await screen.findByRole('button', { name: 'Open Studio portrait' });
-    if (kind === 'block') fireEvent.click(screen.getByRole('button', { name: 'Blocks', exact: true }));
-    fireEvent.click(screen.getByRole('button', { name: 'Work', exact: true }));
-    await editItem(title);
-    fireEvent.change(screen.getByLabelText(field), { target: { value: 'Folder navigation draft' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Other', exact: true }));
-    const dialog = screen.getByRole('dialog', { name: 'Unsaved changes' });
-    fireEvent.click(within(dialog).getByRole('button', { name: decision, exact: true }));
-    if (decision === 'Cancel') {
-      expect(screen.getByRole('button', { name: 'Work', exact: true }).getAttribute('aria-pressed')).toBe('true');
-      expect((screen.getByLabelText(field) as HTMLTextAreaElement).value).toBe('Folder navigation draft');
-      expect(getDraft()?.draft).toBeTruthy();
-    } else {
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Other', exact: true }).getAttribute('aria-pressed')).toBe('true'));
-      expect(screen.queryByRole('region', { name: 'Prompt editor' })).toBeNull();
-      expect(useSavedPromptStore.getState().selectedPromptId).toBeNull();
-      expect(getDraft()).toBeNull();
-      expect(savedText()).toBe(decision === 'Save' ? 'Folder navigation draft' : original);
-      fireEvent.click(screen.getByRole('button', { name: 'Work', exact: true }));
-      expect(screen.queryByRole('dialog', { name: 'Unsaved changes' })).toBeNull();
-      await editItem(title);
-      expect((screen.getByLabelText(field) as HTMLTextAreaElement).value).toBe(decision === 'Save' ? 'Folder navigation draft' : original);
-      fireEvent.change(screen.getByLabelText(field), { target: { value: 'Fresh edits after navigation' } });
-    }
-    fireEvent.click(screen.getByRole('button', { name: 'Other', exact: true }));
-    expect(screen.getByRole('dialog', { name: 'Unsaved changes' })).toBeTruthy();
-    expect(mocks.mutate.mock.calls.map(([command]) => command.action)).toEqual(decision === 'Save' ? ['update'] : []);
-  });
-  it.each(['prompt', 'block'] as const)('discards an unsaved new %s when navigating folders without recovering it on remount', async kind => {
+  it.each(['prompt', 'block'] as const)('discards an unsaved new %s when leaving the editor without recovering it on remount', async kind => {
     data.folders = [{ id: 'work', name: 'Work' }, { id: 'other', name: 'Other' }];
     const first = render(<PromptLibrary onViewSource={vi.fn()} />); await screen.findByRole('button', { name: 'Open Studio portrait' });
     if (kind === 'block') fireEvent.click(screen.getByRole('button', { name: 'Blocks', exact: true }));
     fireEvent.click(screen.getByRole('button', { name: 'Work', exact: true }));
     fireEvent.click(screen.getByRole('button', { name: `New ${kind}` }));
     fireEvent.change(screen.getByLabelText(kind === 'prompt' ? 'Prompt' : 'Block text'), { target: { value: 'Unsaved item to discard' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Other', exact: true }));
+    fireEvent.click(within(screen.getByRole('region', { name: 'Prompt editor' })).getByRole('button', { name: 'Cancel' }));
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Unsaved changes' })).getByRole('button', { name: 'Discard', exact: true }));
     expect(screen.queryByRole('region', { name: 'Prompt editor' })).toBeNull(); expect(getDraft()).toBeNull();
     expect(mocks.mutate).not.toHaveBeenCalled();
