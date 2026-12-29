@@ -4,6 +4,7 @@ import { X } from 'lucide-react';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useFeatureAccess } from '../../hooks/useFeatureAccess';
 import { usePromptDialogFocus } from '../../hooks/usePromptDialogFocus';
+import hotkeyManager from '../../services/hotkeyManager';
 import { normalizeEditor } from '../../services/promptLibrary/core.mjs';
 import { useSavedPromptStore } from '../../store/useSavedPromptStore';
 import type { SavedPrompt } from '../../types';
@@ -43,6 +44,7 @@ export default function SavePromptPopover({ anchor, prompt, status, onClose, onO
 
   useLayoutEffect(() => {
     mounted.current = true;
+    hotkeyManager.pauseHotkeys();
     const position = () => {
       const node = panel.current;
       if (!node) return;
@@ -62,6 +64,7 @@ export default function SavePromptPopover({ anchor, prompt, status, onClose, onO
     window.addEventListener('scroll', position, true);
     return () => {
       mounted.current = false;
+      hotkeyManager.resumeHotkeys();
       window.removeEventListener('resize', position);
       window.removeEventListener('scroll', position, true);
     };

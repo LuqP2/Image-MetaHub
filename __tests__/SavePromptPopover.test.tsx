@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import SavePromptButton from '../components/promptLibrary/SavePromptButton';
 import { composeSavedPromptInput } from '../hooks/useSavePrompt';
+import hotkeyManager from '../services/hotkeyManager';
 import { useSavedPromptStore } from '../store/useSavedPromptStore';
 import type { IndexedImage } from '../types';
 
@@ -55,6 +56,30 @@ describe('Save Prompt control', () => {
     expect(save).toHaveBeenCalledTimes(1);
     expect(remove).not.toHaveBeenCalled();
     expect(mutate).not.toHaveBeenCalled();
+  });
+
+  it('suspends viewer shortcuts while a popover control has focus and restores them on close', async () => {
+    const viewerShortcut = vi.fn();
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!hotkeyManager.areHotkeysPaused()) viewerShortcut(event.key);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    try {
+      mount();
+      fireEvent.click(screen.getByRole('button', { name: 'Save prompt' }));
+      const dialog = await screen.findByRole('dialog');
+      const close = within(dialog).getByRole('button', { name: 'Close' });
+      expect(document.activeElement).toBe(close);
+      for (const key of ['ArrowLeft', 'ArrowRight', 'Delete']) fireEvent.keyDown(close, { key });
+      expect(viewerShortcut).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(close, { key: 'Escape' });
+      expect(screen.queryByRole('dialog')).toBeNull();
+      fireEvent.keyDown(window, { key: 'ArrowRight' });
+      expect(viewerShortcut).toHaveBeenCalledWith('ArrowRight');
+    } finally {
+      window.removeEventListener('keydown', handleKeyDown);
+    }
   });
 
   it('holds the draft on write failure and opens the exact item after retry', async () => {
