@@ -736,11 +736,24 @@ describe('integrated Prompt Library', () => {
     fireEvent.change(screen.getByLabelText('Negative prompt'), { target: { value: 'negative only' } }); expect((screen.getByRole('button', { name: 'Add field', hidden: true }) as HTMLButtonElement).disabled).toBe(true); fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(data.prompts.some((p) => p.positivePrompt === '' && p.negativePrompt === 'negative only')).toBe(true));
   });
+  it('opens details after a single pointer click on an editable card', async () => {
+    render(<PromptLibrary onViewSource={vi.fn()} />);
+    const card = await screen.findByRole('button', { name: 'Open Studio portrait' });
+    fireEvent.click(card, { detail: 1 });
+    expect(screen.queryByRole('region', { name: 'Prompt details' })).toBeNull();
+    expect(await screen.findByRole('region', { name: 'Prompt details' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Prompt editor' })).toBeNull();
+  });
   it('guards leaving with Escape and restores the grid after saving', async () => {
     render(<PromptLibrary onViewSource={vi.fn()} />);
     await screen.findByRole('button', { name: 'Open Studio portrait' });
     fireEvent.click(screen.getByRole('button', { name: 'Grid view' }));
-    fireEvent.doubleClick(screen.getByRole('button', { name: 'Open Studio portrait' }));
+    const card = screen.getByRole('button', { name: 'Open Studio portrait' });
+    fireEvent.click(card, { detail: 1 });
+    expect(screen.queryByRole('region', { name: 'Prompt details' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Open Studio portrait' })).toBe(card);
+    fireEvent.click(card, { detail: 2 });
+    fireEvent.doubleClick(card, { detail: 2 });
     const title = await screen.findByLabelText('Title');
     fireEvent.change(title, { target: { value: 'Changed' } });
     fireEvent.keyDown(title, { key: 'Escape' });

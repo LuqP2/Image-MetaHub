@@ -41,6 +41,29 @@ function Card({ item, data, grid }: { item: PromptLibraryItem; data: RowData; gr
   const { t } = useTranslation();
   const preview = usePromptLibraryPreview(item);
   const [dropTarget, setDropTarget] = useState(false);
+  const openTimer = useRef<number>();
+  useEffect(() => () => window.clearTimeout(openTimer.current), [item.id, data.selectionMode]);
+
+  const handleCardClick = (event: React.MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
+    window.clearTimeout(openTimer.current);
+    if (data.selectionMode) {
+      data.onSelect(item.id);
+    } else if (!data.onEdit || event.detail === 0) {
+      data.onOpen(item);
+    } else if (event.detail === 1) {
+      // Opening details can hide the card or move it to a different virtual row.
+      openTimer.current = window.setTimeout(() => data.onOpen(item), 500);
+    }
+  };
+
+  const handleCardDoubleClick = (event: React.MouseEvent<HTMLButtonElement>) => {
+    if (data.selectionMode || !data.onEdit) return;
+    event.preventDefault();
+    event.stopPropagation();
+    window.clearTimeout(openTimer.current);
+    data.onEdit(item);
+  };
   const text = 'text' in item ? item.text : item.positivePrompt || item.negativePrompt;
   const badge = 'text' in item ? item.editor?.category : itemType(item) === 'template' ? t('promptLibrary.template') : null;
   const model = item.editor?.metadata.model?.trim();
@@ -89,7 +112,7 @@ function Card({ item, data, grid }: { item: PromptLibraryItem; data: RowData; gr
       if (anchor) reorder(item.id, anchor.id, after);
     }} onContextMenu={e => { if (data.onCardContextMenu && !data.selectionMode) { e.preventDefault(); data.onCardContextMenu(item, e.clientX, e.clientY); } }} onClick={() => { if (data.selectionMode) data.onSelect(item.id); }} className={`group relative flex h-full min-w-0 transition-colors ${dropTarget ? 'ring-2 ring-accent' : ''} ${data.compact ? 'rounded border' : 'rounded-xl border'} ${data.selectionMode ? 'cursor-pointer' : ''} ${grid ? 'flex-col' : directActions ? 'flex-col' : 'items-center'} ${!grid && (data.compact ? 'gap-1 p-2' : directActions ? 'gap-2 p-3' : 'gap-3 p-3')} ${(data.selectionMode ? data.selected.has(item.id) : data.activeId === item.id) ? 'border-accent/60 bg-accent/10' : data.compact ? 'border-gray-800 hover:bg-gray-800/60' : 'border-gray-700/70 bg-gray-900/50 hover:border-gray-600'}`}>
     {data.selectionMode && <input className={grid ? 'absolute left-3 top-3 z-10' : 'shrink-0'} aria-label={t('promptLibrary.selectNamed', { title: itemTitle(item) })} type="checkbox" checked={data.selected.has(item.id)} onClick={e => e.stopPropagation()} onChange={() => data.onSelect(item.id)} />}
-    <button type="button" aria-keyshortcuts={reorder ? 'Alt+ArrowUp Alt+ArrowDown' : undefined} aria-label={t(data.selectionMode ? 'promptLibrary.selectCardNamed' : 'promptLibrary.openNamed', { title: itemTitle(item) })} aria-pressed={data.selectionMode ? data.selected.has(item.id) : undefined} className={`flex min-w-0 flex-1 text-left ${grid ? 'flex-col overflow-hidden' : 'items-center gap-3'}`} onClick={e => { e.stopPropagation(); if (data.selectionMode) data.onSelect(item.id); else data.onOpen(item); }} onDoubleClick={e => { if (!data.selectionMode && data.onEdit) { e.preventDefault(); e.stopPropagation(); data.onEdit(item); } }}>
+    <button type="button" aria-keyshortcuts={reorder ? 'Alt+ArrowUp Alt+ArrowDown' : undefined} aria-label={t(data.selectionMode ? 'promptLibrary.selectCardNamed' : 'promptLibrary.openNamed', { title: itemTitle(item) })} aria-pressed={data.selectionMode ? data.selected.has(item.id) : undefined} className={`flex min-w-0 flex-1 text-left ${grid ? 'flex-col overflow-hidden' : 'items-center gap-3'}`} onClick={handleCardClick} onDoubleClick={handleCardDoubleClick} onBlur={() => window.clearTimeout(openTimer.current)}>
       <div className={`flex shrink-0 items-center justify-center overflow-hidden bg-gray-950/60 text-gray-600 ${grid ? 'h-32 w-full rounded-t-xl' : data.compact ? 'h-10 w-10 rounded' : 'h-16 w-16 rounded-lg'}`}>
         {preview.url ? <img draggable={false} src={preview.url} alt="" className="h-full w-full object-cover" /> : 'text' in item ? <Blocks size={24} /> : <Bookmark size={24} />}
       </div>
