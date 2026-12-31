@@ -1,8 +1,11 @@
 import { useTranslation } from '../../i18n/useTranslation';
 import { translatePromptMessage } from '../../i18n/promptMessages';
-import React, { useEffect, useMemo, useState } from 'react';
-import { Heart } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Heart } from 'lucide-react';
 import PromptTagsInput from './PromptTagsInput';
+import PromptFolderPicker from './PromptFolderPicker';
+import { duplicateSessionPreview } from '../../services/promptLibrary/sessionPreviews';
+import { copyTextToClipboard } from '../../utils/imageUtils';
 import PromptCategoryInput from './PromptCategoryInput';
 import type { PromptLibraryItem, PromptBlock, SavedPrompt } from '../../types';
 import { normalizeEditor, makeDocument, compilePrompt, allVariables, documentText } from '../../services/promptLibrary/core.mjs';
@@ -21,10 +24,10 @@ import { activeBlockFields, rememberBlockFields } from '../../services/promptLib
 import { getDraft, rememberDraft, clearDraft, getPreviewValues, rememberPreviewValues, type PromptDraftContext } from '../../services/promptLibrary/sessionDraft';
 import { VariableDefinitions, VariableValues, buttonClass, fieldClass } from './PromptVariables';
 import { createSelectionField, usePromptSelectionMenu } from '../../hooks/usePromptSelectionMenu';
-export default function PromptEditor({ initial, kind, onSaved, onClose, onDirty, onViewSource, onSaveFailed, requestSave = 0, draftContext = 'library', compact = false, withinPanel = false, renderActions, appendText }: {
+export default function PromptEditor({ initial, kind, onSaved, onClose, onDirty, onViewSource, onSaveFailed, requestSave = 0, draftContext = 'library', compact = false, renderActions, appendText }: {
   initial: Partial<SavedPrompt & PromptBlock>;
   kind: 'prompt' | 'block';
-  onSaved: (id?: string) => void;
+  onSaved: (id?: string, mode?: 'saved' | 'copy') => void;
   onClose: () => void;
   onDirty: (dirty: boolean) => void;
   onViewSource: (path: string) => void | Promise<void>;
@@ -32,7 +35,6 @@ export default function PromptEditor({ initial, kind, onSaved, onClose, onDirty,
   onSaveFailed?: () => void;
   draftContext?: PromptDraftContext;
   compact?: boolean;
-  withinPanel?: boolean;
   renderActions?: (result: ReturnType<typeof compilePrompt>, visible: boolean, channel?: 'positive' | 'negative') => React.ReactNode;
   appendText?: { id: string | number; text: string; channel: 'positive' | 'negative'; block?: PromptBlock };
 }) {
@@ -48,7 +50,9 @@ export default function PromptEditor({ initial, kind, onSaved, onClose, onDirty,
   const [error, setError] = useState<string | string[]>('');
   const errorText = (Array.isArray(error) ? error : [error]).map(message => translatePromptMessage(message, t)).join(' ');
   const [busy, setBusy] = useState(false);
-  const [mobilePreview, setMobilePreview] = useState(false);
+  const saving = useRef(false);
+  const [sidePanel, setSidePanel] = useState<'information' | 'result' | 'closed'>();
+  const [copyStatus, setCopyStatus] = useState('');
   const [saveDetails, setSaveDetails] = useState(false);
   const [showNegative, setShowNegative] = useState(Boolean(draft.negativePrompt || draft.editor.document?.negative.some(part => part.text.trim())));
   const [selectedText, setSelectedText] = useState<string | null>(null);
@@ -113,29 +117,34 @@ export default function PromptEditor({ initial, kind, onSaved, onClose, onDirty,
       return true; showProModal('prompt_library_advanced'); return false;
   };
   const save = async (copy = false) => {
-    if (busy) return;
+    if (busy || saving.current) return;
     const baseline = normalizeEditor(initial.editor);
     const advancedChanged = kind === 'block' ? draft.text !== initial.text || JSON.stringify(editor.variables) !== JSON.stringify(baseline.variables) : JSON.stringify(editor.document) !== JSON.stringify(baseline.document);
     if((advancedChanged || (!initial.id && advanced)) && !gate()) { onSaveFailed?.(); return; }
+    saving.current = true;
     setBusy(true);
     setError('');
     try {
       const item = { ...draft };
       if (kind === 'block' && canUseAdvancedPromptLibrary) item.editor = { ...editor, variables };
-      if(copy)
+      if (copy) {
         delete item.id;
+        if (!compact && !conflict) item.editor = { ...item.editor, title: t('promptLibrary.copyTitle', { title: editor.title || t(kind === 'block' ? 'promptLibrary.blockType' : 'promptLibrary.promptType') }), favorite: false };
+      }
       const id = await mutate({ action: copy || !initial.id ? 'create' : 'update', kind, item, expectedRevision: initial.revision || 1 });
       if(pendingFile && id)
         linkSessionPreview(id, pendingFile);
+      else if (copy && id && initial.id && !window.electronAPI) duplicateSessionPreview(initial.id, id);
       clearDraft(draftContext);
       onDirty(false);
-      onSaved(id);
+      onSaved(id, copy ? 'copy' : 'saved');
     }
     catch(cause) {
       setError(cause instanceof Error ? cause.message : 'promptLibrary.saveFailedBare');
       onSaveFailed?.();
     }
     finally {
+      saving.current = false;
       setBusy(false);
     }
   };
@@ -145,7 +154,7 @@ export default function PromptEditor({ initial, kind, onSaved, onClose, onDirty,
     try {
       const id = await mutate({ action: 'create', kind: 'prompt', item: { positivePrompt: result.positivePrompt, negativePrompt: result.negativePrompt, editor: { ...editor, title: t('promptLibrary.copyTitle', { title: editor.title }), document: null, favorite: false } } });
       clearDraft(draftContext);
-      onSaved(id);
+      onSaved(id, 'copy');
     }
     catch(cause) {
       setError(cause instanceof Error ? cause.message : 'promptLibrary.copyFailedBare');
@@ -275,44 +284,83 @@ export default function PromptEditor({ initial, kind, onSaved, onClose, onDirty,
     {textSelection.menu}
     {extraction.dialog}
   </section>;
-  return <section aria-label={t('promptLibrary.editor')} className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-gray-700 bg-gray-900/50 text-gray-100">
+  const activePanel = sidePanel ?? (editor.document ? 'result' : 'information');
+  const togglePanel = (panel: 'information' | 'result') => setSidePanel(sidePanel === panel ? 'closed' : panel);
+  const copyChannel = async (text: string) => {
+    const response = await copyTextToClipboard(text);
+    setCopyStatus(response.success ? 'promptLibrary.copiedBare' : 'promptLibrary.copyFailedBare');
+  };
+  const openSource = async () => {
+    if (!window.electronAPI || !initial.id) return;
+    try {
+      const response = await window.electronAPI.savedPromptsResolveSource(initial.id);
+      if (!response.success || response.data.status !== 'available') throw new Error();
+      await onViewSource(response.data.absolutePath);
+    } catch {
+      setError('promptLibrary.sourceUnavailable');
+    }
+  };
+
+  return <section aria-label={t('promptLibrary.editor')} className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-gray-700 bg-gray-900/50 text-gray-100"
+    onKeyDown={event => {
+      if (textSelection.menu || !event.currentTarget.contains(event.target as Node) || document.querySelector('[aria-modal="true"]:not([hidden])')) return;
+      if (event.key === 'Escape') {
+        event.preventDefault(); event.stopPropagation();
+        if (!busy) onClose();
+      } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 's') {
+        event.preventDefault(); event.stopPropagation();
+        const copy = event.shiftKey && !!initial.id;
+        if (!busy && (copy || (dirty && !conflict))) void save(copy);
+      }
+    }}>
     <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-gray-700 p-3">
-      <div className="mr-auto min-w-0"><h3 className="truncate text-sm font-semibold">{initial.id ? t(kind === 'block' ? 'promptLibrary.editBlock' : 'promptLibrary.editPrompt') : t(kind === 'block' ? 'promptLibrary.newBlock' : 'promptLibrary.newPrompt')}{initial.editor?.title ? ` · ${initial.editor.title}` : ''}</h3><p className="text-[11px] text-gray-400">{dirty ? t('promptLibrary.unsavedChanges') : t('promptLibrary.noChanges')}</p></div>
-      {kind === 'prompt' && <><button type="button" className={buttonClass} disabled={busy} onClick={onClose}>{t('promptLibrary.cancel')}</button>
-      <button type="button" className={buttonClass + ' !border-accent/40 !bg-accent/15 !text-gray-100'} disabled={busy || !dirty || conflict} onClick={() => void save()}>{busy ? t('promptLibrary.saving') : t('promptLibrary.save')}</button></>}
+      <button type="button" aria-label={t('promptLibrary.library')} title={t('promptLibrary.library')} className={buttonClass} disabled={busy} onClick={onClose}><ArrowLeft size={16} /></button>
+      <label className="block min-w-36 flex-1 text-xs text-gray-400">{t('promptLibrary.titleOptional')}<input autoFocus disabled={busy} aria-label={t('promptLibrary.title')} className={fieldClass} placeholder={kind === 'block' ? t('promptLibrary.nameReusable') : t('promptLibrary.namePrompt')} value={editor.title} onChange={e => updateEditor({ title: e.target.value })} /></label>
+      {dirty && <span className="text-xs text-gray-400">{t('promptLibrary.unsavedChanges')}</span>}
+      <button type="button" className={buttonClass} disabled={busy} onClick={onClose}>{t('promptLibrary.cancel')}</button>
+      {initial.id && <button type="button" className={buttonClass} disabled={busy} aria-keyshortcuts="Control+Shift+S Meta+Shift+S" onClick={() => void save(true)}>{t('promptLibrary.saveCopy')}</button>}
+      <button type="button" className={buttonClass + ' !border-accent/40 !bg-accent/15'} disabled={busy || !dirty || conflict} aria-keyshortcuts="Control+S Meta+S" onClick={() => void save()}>{t(busy ? 'promptLibrary.saving' : kind === 'block' ? 'promptLibrary.saveBlock' : 'promptLibrary.save')}</button>
     </header>
-    <div className="shrink-0 space-y-3 border-b border-gray-700 p-3">
-      <div className="flex flex-wrap items-center gap-3">{kind === 'prompt' && modeControl}<label className="block min-w-0 flex-1 text-xs text-gray-400">{t('promptLibrary.titleOptional')}<input aria-label={t('promptLibrary.title')} className={fieldClass} placeholder={kind === 'block' ? t('promptLibrary.nameReusable') : t('promptLibrary.namePrompt')} value={editor.title} onChange={e => updateEditor({ title: e.target.value })} /></label><button type="button" className={`app-top-icon-button ${editor.favorite ? '!text-red-400' : ''}`} aria-label={t('promptLibrary.favorite')} aria-pressed={editor.favorite} onClick={() => updateEditor({ favorite: !editor.favorite })}><Heart size={16} fill={editor.favorite ? 'currentColor' : 'none'} /></button></div>
-      <PromptCategoryInput value={editor.category} suggestions={categories} disabled={busy} onChange={category => updateEditor({ category })} />
-      <label className="block text-xs">{t('promptLibrary.folder')}<select aria-label={t('promptLibrary.promptFolder')} className={fieldClass} value={editor.folderId || ''} onChange={event => updateEditor({ folderId: event.target.value })}><option value="">{t('promptLibrary.unfiled')}</option>{folders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}</select></label><PromptTagsInput tags={editor.tags} suggestions={suggestions} disabled={busy} onChange={tags => updateEditor({ tags })} />
-      <div className="flex flex-wrap items-center gap-2">
-        {kind === 'prompt' && !withinPanel && <button type="button" className={buttonClass + (compact ? '' : ' lg:hidden')} onClick={() => setMobilePreview(!mobilePreview)}>{mobilePreview ? t('promptLibrary.backEditing') : t('promptLibrary.showResult')}</button>}
+    <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-gray-700 px-3 py-2">
+      {kind === 'prompt' && modeControl}
+      {copyStatus && <span role="status" className="text-xs text-accent">{translatePromptMessage(copyStatus, t)}</span>}
+      <div className="ml-auto flex gap-2">
+        {kind === 'prompt' && <button type="button" className={buttonClass} aria-pressed={sidePanel === 'result'} onClick={() => togglePanel('result')}>{t('promptLibrary.showResult')}</button>}
+        <button type="button" className={buttonClass} aria-pressed={sidePanel === 'information'} onClick={() => togglePanel('information')}>{t('promptLibrary.information')}</button>
       </div>
     </div>
-    <div className={`flex min-h-0 flex-1 flex-col ${withinPanel ? 'overflow-y-auto' : compact ? '' : 'lg:flex-row'}`}>
-      <div hidden={compact && mobilePreview} className={`min-h-0 min-w-0 space-y-4 p-4 ${withinPanel ? 'shrink-0' : 'flex-1 overflow-y-auto'} ${mobilePreview ? compact ? 'hidden' : 'hidden lg:block' : ''}`}>
-        {conflict && <div role="alert" className="space-y-2 rounded border border-amber-500/50 p-3 text-xs text-amber-400">{removed ? conflictMessage : t('promptLibrary.draftPreserved')}<div className="flex gap-2">{!removed && <button className={buttonClass} onClick={() => { if (window.confirm(t('promptLibrary.discardReload'))) onSaved(initial.id); }}>{t('promptLibrary.reload')}</button>}<button className={buttonClass} onClick={() => void save(true)}>{t('promptLibrary.saveCopy')}</button></div></div>}
+    {error && <p role="alert" className="shrink-0 px-3 py-2 text-sm text-red-400">{errorText}</p>}
+    <div className="relative flex min-h-0 flex-1">
+      <div className="min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto p-4">
+        {conflict && <div role="alert" className="space-y-2 rounded border border-amber-500/50 p-3 text-xs text-amber-400">{removed ? conflictMessage : t('promptLibrary.draftPreserved')}<div className="flex gap-2">{!removed && <button className={buttonClass} onClick={() => { if (window.confirm(t('promptLibrary.discardReload'))) onSaved(initial.id); }}>{t('promptLibrary.reload')}</button>}</div></div>}
         {fieldStatus && <p role="status" className="text-xs text-accent">{t('promptLibrary.fieldReplaced', fieldStatus)}</p>}
-        {error && <p role="alert" className="text-sm text-red-400">{errorText}</p>}
         {!editableContent && <p className="text-xs text-gray-400">{t('promptLibrary.freeReadOnly')}</p>}
         {(kind === 'block' || !editor.document) && <div className="space-y-4">
-          {kind === 'block' ? blockContent : <>{(['positivePrompt', 'negativePrompt'] as const).filter(key => key === 'positivePrompt' || showNegative || !!draft.negativePrompt).map(key => <label key={key} className="block text-xs text-gray-400">{key === 'positivePrompt' ? t('promptLibrary.promptType') : t('promptLibrary.negativePrompt')}<textarea data-prompt-channel={key} aria-label={key === 'positivePrompt' ? t('promptLibrary.promptType') : t('promptLibrary.negativePrompt')} rows={key === 'positivePrompt' ? 10 : 5} className={fieldClass + ' leading-relaxed'} value={draft[key] || ''} onChange={e => update({ [key]: e.target.value })} onContextMenu={context} /></label>)}{!showNegative && !draft.negativePrompt && <button className={buttonClass} onClick={() => setShowNegative(true)}>{t('promptLibrary.addNegative')}</button>}</>}
+          {kind === 'block' ? blockContent : <>{(['positivePrompt', 'negativePrompt'] as const).filter(key => key === 'positivePrompt' || showNegative || !!draft.negativePrompt).map(key => <div key={key}><button type="button" className={buttonClass + ' float-right'} disabled={!draft[key]?.trim()} onClick={() => void copyChannel(draft[key] || '')}>{t(key === 'positivePrompt' ? 'promptLibrary.copyPositive' : 'promptLibrary.copyNegative')}</button><label className="block text-xs text-gray-400">{key === 'positivePrompt' ? t('promptLibrary.promptType') : t('promptLibrary.negativePrompt')}<textarea data-prompt-channel={key} aria-label={key === 'positivePrompt' ? t('promptLibrary.promptType') : t('promptLibrary.negativePrompt')} rows={key === 'positivePrompt' ? 10 : 5} className={fieldClass + ' resize-y leading-relaxed'} disabled={busy || !editableContent} value={draft[key] || ''} onChange={e => update({ [key]: e.target.value })} onContextMenu={context} /></label></div>)}{!showNegative && !draft.negativePrompt && <button className={buttonClass} onClick={() => setShowNegative(true)}>{t('promptLibrary.addNegative')}</button>}</>}
         </div>}
-        {kind === 'prompt' && editor.document && <PromptComposer compact={compact || withinPanel} values={values} document={editor.document} blocks={blocks} prompts={prompts} disabled={!canUseAdvancedPromptLibrary} onChange={document => { const text = documentText(document); update({ ...text, editor: { ...editor, document } }); }} onExtract={text => extraction.open(text)} onError={setError} />}
+        {kind === 'prompt' && editor.document && <PromptComposer values={values} document={editor.document} blocks={blocks} prompts={prompts} disabled={!canUseAdvancedPromptLibrary} onChange={document => { const text = documentText(document); update({ ...text, editor: { ...editor, document } }); }} onExtract={text => extraction.open(text)} onError={setError} />}
         {kind === 'prompt' && editor.document && <details className="ui-disclosure space-y-2 text-xs text-gray-400"><summary className="cursor-pointer">{t('promptLibrary.convertCopy')}</summary><button disabled={!canUseAdvancedPromptLibrary} className={buttonClass} onClick={convertPlain}>{t('promptLibrary.convertPlain')}</button><button className={buttonClass} disabled={!!result.errors.length} onClick={() => void copyAsText()}>{t('promptLibrary.createTextCopy')}</button></details>}
         {kind === 'prompt' && <details open={showFields} onToggle={e => setShowFields(e.currentTarget.open)} className="space-y-3 rounded-lg border border-gray-700 p-3"><summary className="cursor-pointer text-sm font-semibold">{t('promptLibrary.fillable')}</summary>{fieldDefinitions}</details>}
+        {selectedText && <div className="flex flex-wrap gap-2 rounded border border-gray-700 p-2"><button className={buttonClass} onClick={() => { extraction.open(selectedText, 'source' in initial ? initial.source || null : null); setSelectedText(null); }}>{t('promptLibrary.saveSelection')}</button><button className={buttonClass} onClick={() => setSelectedText(null)}>{t('promptLibrary.cancelSelection')}</button></div>}
+      </div>
+      {activePanel !== 'closed' && <aside aria-label={t(activePanel === 'result' ? 'promptLibrary.compositionResult' : 'promptLibrary.information')}
+        className={`min-h-0 w-full min-w-0 space-y-4 overflow-y-auto border-gray-700 bg-gray-900 p-4 lg:static lg:w-[32%] lg:max-w-[340px] lg:shrink-0 lg:border-l ${sidePanel ? 'absolute inset-0 z-10' : 'hidden lg:block'}`}>
+        <button type="button" className={buttonClass} onClick={() => setSidePanel('closed')}>{t('promptLibrary.close')}</button>
+        {activePanel === 'information' ? <>
+          <button type="button" className={`app-top-icon-button ${editor.favorite ? '!text-red-400' : ''}`} aria-label={t('promptLibrary.favorite')} aria-pressed={editor.favorite} onClick={() => updateEditor({ favorite: !editor.favorite })}><Heart size={16} fill={editor.favorite ? 'currentColor' : 'none'} /></button>
+          <PromptFolderPicker folders={folders} value={editor.folderId || ''} onChange={folderId => updateEditor({ folderId })} disabled={busy} />
+          <PromptTagsInput inlineSuggestions tags={editor.tags} suggestions={suggestions} disabled={busy} onChange={tags => updateEditor({ tags })} />
+      <PromptCategoryInput value={editor.category} suggestions={categories} disabled={busy} onChange={category => updateEditor({ category })} />
+          {initial.source && window.electronAPI && <button type="button" className={buttonClass} onClick={() => void openSource()}>{t('promptLibrary.viewSource')}</button>}
         <div className="space-y-5 border-t border-gray-700 pt-4">
           <label className="block text-xs text-gray-400">{t('promptLibrary.notes')}<textarea aria-label={t('promptLibrary.notes')} className={fieldClass} rows={4} value={editor.notes} onChange={e => updateEditor({ notes: e.target.value })} /></label>
           <section className="space-y-3 rounded-lg border border-gray-700 p-3"><h3 className="text-xs font-semibold">{t('promptLibrary.previewImage')}</h3>{preview.url && <img src={preview.url} alt={t('promptLibrary.linkedPreview')} className="max-h-40 w-full object-contain" />}<p className="text-xs text-gray-400">{pendingFile ? pendingFile.name : preview.status}</p><div className="flex flex-wrap gap-2"><button className={buttonClass} onClick={linkLibrary}>{t('promptLibrary.linkSelected')}</button>{window.electronAPI ? <button className={buttonClass} onClick={async () => { const response = await window.electronAPI.promptLibraryChoosePreview(); if (response.success && response.data) updateEditor({ preview: response.data }); else if (response.success === false) setError(response.error); }}>{t('promptLibrary.linkFile')}</button> : <label className={buttonClass}>{t('promptLibrary.linkFile')}<input type="file" accept="image/*" className="sr-only" onChange={e => { const file = e.target.files?.[0]; if (file) { setPendingFile(file); updateEditor({ preview: { kind: 'session', name: file.name } }); } }} /></label>}<button className={buttonClass} onClick={() => { setPendingFile(null); updateEditor({ preview: 'hidden' }); }}>{t('promptLibrary.hidePreview')}</button></div></section>
-          <details className="ui-disclosure space-y-3 rounded-lg border border-gray-700 p-3 text-xs text-gray-400"><summary className="cursor-pointer font-semibold">{t('promptLibrary.generationParameters')}</summary><div className="grid grid-cols-1 gap-3 pt-3 sm:grid-cols-2">{(['model', 'generator', 'sampler', 'scheduler'] as const).map(key => <label key={key} className="block capitalize">{key}<input className={fieldClass} value={editor.metadata[key]} onChange={e => updateEditor({ metadata: { ...editor.metadata, [key]: e.target.value } })} /></label>)}</div><label className="block">{t('promptLibrary.lorasLines')}<textarea className={fieldClass} value={editor.metadata.loras.join('\n')} onChange={e => updateEditor({ metadata: { ...editor.metadata, loras: e.target.value.split('\n') } })} /></label></details>
+          <details className="ui-disclosure space-y-3 rounded-lg border border-gray-700 p-3 text-xs text-gray-400"><summary className="cursor-pointer font-semibold">{t('promptLibrary.generationParameters')}</summary><div className="grid grid-cols-1 gap-3 pt-3 ">{(['model', 'generator', 'sampler', 'scheduler'] as const).map(key => <label key={key} className="block capitalize">{t(key === 'model' ? 'librarySearch.model' : key === 'generator' ? 'librarySearch.generator' : key === 'sampler' ? 'librarySearch.sampler' : 'librarySearch.scheduler')}<input className={fieldClass} value={editor.metadata[key]} onChange={e => updateEditor({ metadata: { ...editor.metadata, [key]: e.target.value } })} /></label>)}</div><label className="block">{t('promptLibrary.lorasLines')}<textarea className={fieldClass} value={editor.metadata.loras.join('\n')} onChange={e => updateEditor({ metadata: { ...editor.metadata, loras: e.target.value.split('\n') } })} /></label></details>
         </div>
-        {kind === 'block' && <div className="flex justify-end gap-2 border-t border-gray-700 pt-3"><button className={buttonClass} disabled={busy} onClick={onClose}>{t('promptLibrary.cancel')}</button><button className={buttonClass} disabled={busy || !dirty || conflict} onClick={() => void save()}>{busy ? t('promptLibrary.saving') : t('promptLibrary.saveBlock')}</button></div>}
-        {selectedText && <div className="flex flex-wrap gap-2 rounded border border-gray-700 p-2"><button className={buttonClass} onClick={() => { extraction.open(selectedText, 'source' in initial ? initial.source || null : null); setSelectedText(null); }}>{t('promptLibrary.saveSelection')}</button><button className={buttonClass} onClick={() => setSelectedText(null)}>{t('promptLibrary.cancelSelection')}</button></div>}
-      </div>
-      {kind === 'prompt' && <aside hidden={compact && !mobilePreview} aria-label={t('promptLibrary.compositionResult')} className={`space-y-4 border-t border-gray-700 p-4 ${withinPanel ? 'shrink-0' : 'min-h-0 flex-1 overflow-y-auto ' + (compact ? mobilePreview ? '' : 'hidden' : 'lg:w-[40%] lg:min-w-[300px] lg:flex-none lg:border-l lg:border-t-0 ' + (mobilePreview ? '' : 'hidden lg:block'))}`}>
-        {variables.length > 0 && <section className="space-y-2"><h3 className="text-xs font-semibold">{t('promptLibrary.fillValues')}</h3><p className="text-xs text-gray-400">{t('promptLibrary.previewValuesHelp')}</p><VariableValues variables={variables} values={values} onChange={setValues} /></section>}
-        <div onContextMenu={e => { const text = selectedPromptText(); if (text) { e.preventDefault(); setSelectedText(text); } }}><PromptPreview result={result} /></div>
-        {renderActions?.(result, !compact || mobilePreview)}
+        </> : <>
+          {variables.length > 0 && <section className="space-y-2"><h3 className="text-xs font-semibold">{t('promptLibrary.fillValues')}</h3><p className="text-xs text-gray-400">{t('promptLibrary.previewValuesHelp')}</p><VariableValues variables={variables} values={values} onChange={setValues} /></section>}
+          <div onContextMenu={e => { const text = selectedPromptText(); if (text) { e.preventDefault(); setSelectedText(text); } }}><PromptPreview result={result} /></div>
+        </>}
       </aside>}
     </div>
     {textSelection.menu}

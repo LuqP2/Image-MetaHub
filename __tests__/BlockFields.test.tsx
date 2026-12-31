@@ -34,7 +34,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); clearDraft(); clearDraft('comfyui-block'); vi.restoreAllMocks(); });
 
-it.each([true, false])('shows literal Preview, copies unfilled placeholders and places Save block after the form, compact=%s', async compact => {
+it.each([true, false])('shows literal Preview, copies unfilled placeholders and places Save block in the appropriate layout, compact=%s', async compact => {
   render(<PromptEditor {...props} compact={compact} initial={initial()} />);
   fireEvent.change(text(), { target: { value: template } });
   expect(screen.getAllByLabelText('Suggested values for color')).toHaveLength(1);
@@ -44,8 +44,8 @@ it.each([true, false])('shows literal Preview, copies unfilled placeholders and 
   expect(within(preview()).queryByRole('combobox')).toBeNull();
   expect(screen.queryByRole('button', { name: /Randomize|Insert field|Add field/ })).toBeNull();
   const save = screen.getByRole('button', { name: 'Save block' });
-  expect(save.closest('header')).toBeNull();
-  expect(screen.getByLabelText('Notes').compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(Boolean(save.closest('header'))).toBe(!compact);
+  if (compact) expect(screen.getByLabelText('Notes').compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Copy block' }));
   await waitFor(() => expect(mocks.copy).toHaveBeenCalledWith(template));
   expect(mocks.mutate).not.toHaveBeenCalled();

@@ -34,12 +34,36 @@ type Rows = {
   organizePrompts?: boolean;
   onReorder?: (id: string, anchorId: string, after: boolean) => void;
   selected: Set<string>; activeId?: string; selectionMode: boolean;
+  onEdit?: (item: PromptLibraryItem) => void;
   onOpen: (item: PromptLibraryItem) => void; onSelect: (id: string) => void; onFavorite: (item: PromptLibraryItem) => void;
 };
 function Card({ item, data, grid }: { item: PromptLibraryItem; data: RowData; grid: boolean }) {
   const { t } = useTranslation();
   const preview = usePromptLibraryPreview(item);
   const [dropTarget, setDropTarget] = useState(false);
+  const openTimer = useRef<number>();
+  useEffect(() => () => window.clearTimeout(openTimer.current), [item.id, data.selectionMode]);
+
+  const handleCardClick = (event: React.MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
+    window.clearTimeout(openTimer.current);
+    if (data.selectionMode) {
+      data.onSelect(item.id);
+    } else if (!data.onEdit || event.detail === 0) {
+      data.onOpen(item);
+    } else if (event.detail === 1) {
+      // Opening details can hide the card or move it to a different virtual row.
+      openTimer.current = window.setTimeout(() => data.onOpen(item), 500);
+    }
+  };
+
+  const handleCardDoubleClick = (event: React.MouseEvent<HTMLButtonElement>) => {
+    if (data.selectionMode || !data.onEdit) return;
+    event.preventDefault();
+    event.stopPropagation();
+    window.clearTimeout(openTimer.current);
+    data.onEdit(item);
+  };
   const text = 'text' in item ? item.text : item.positivePrompt || item.negativePrompt;
   const badge = 'text' in item ? item.editor?.category : itemType(item) === 'template' ? t('promptLibrary.template') : null;
   const model = item.editor?.metadata.model?.trim();
@@ -88,7 +112,7 @@ function Card({ item, data, grid }: { item: PromptLibraryItem; data: RowData; gr
       if (anchor) reorder(item.id, anchor.id, after);
     }} onContextMenu={e => { if (data.onCardContextMenu && !data.selectionMode) { e.preventDefault(); data.onCardContextMenu(item, e.clientX, e.clientY); } }} onClick={() => { if (data.selectionMode) data.onSelect(item.id); }} className={`group relative flex h-full min-w-0 transition-colors ${dropTarget ? 'ring-2 ring-accent' : ''} ${data.compact ? 'rounded border' : 'rounded-xl border'} ${data.selectionMode ? 'cursor-pointer' : ''} ${grid ? 'flex-col' : directActions ? 'flex-col' : 'items-center'} ${!grid && (data.compact ? 'gap-1 p-2' : directActions ? 'gap-2 p-3' : 'gap-3 p-3')} ${(data.selectionMode ? data.selected.has(item.id) : data.activeId === item.id) ? 'border-accent/60 bg-accent/10' : data.compact ? 'border-gray-800 hover:bg-gray-800/60' : 'border-gray-700/70 bg-gray-900/50 hover:border-gray-600'}`}>
     {data.selectionMode && <input className={grid ? 'absolute left-3 top-3 z-10' : 'shrink-0'} aria-label={t('promptLibrary.selectNamed', { title: itemTitle(item) })} type="checkbox" checked={data.selected.has(item.id)} onClick={e => e.stopPropagation()} onChange={() => data.onSelect(item.id)} />}
-    <button type="button" aria-keyshortcuts={reorder ? 'Alt+ArrowUp Alt+ArrowDown' : undefined} aria-label={t(data.selectionMode ? 'promptLibrary.selectCardNamed' : 'promptLibrary.openNamed', { title: itemTitle(item) })} aria-pressed={data.selectionMode ? data.selected.has(item.id) : undefined} className={`flex min-w-0 flex-1 text-left ${grid ? 'flex-col overflow-hidden' : 'items-center gap-3'}`} onClick={e => { e.stopPropagation(); if (data.selectionMode) data.onSelect(item.id); else data.onOpen(item); }}>
+    <button type="button" aria-keyshortcuts={reorder ? 'Alt+ArrowUp Alt+ArrowDown' : undefined} aria-label={t(data.selectionMode ? 'promptLibrary.selectCardNamed' : 'promptLibrary.openNamed', { title: itemTitle(item) })} aria-pressed={data.selectionMode ? data.selected.has(item.id) : undefined} className={`flex min-w-0 flex-1 text-left ${grid ? 'flex-col overflow-hidden' : 'items-center gap-3'}`} onClick={handleCardClick} onDoubleClick={handleCardDoubleClick} onBlur={() => window.clearTimeout(openTimer.current)}>
       <div className={`flex shrink-0 items-center justify-center overflow-hidden bg-gray-950/60 text-gray-600 ${grid ? 'h-32 w-full rounded-t-xl' : data.compact ? 'h-10 w-10 rounded' : 'h-16 w-16 rounded-lg'}`}>
         {preview.url ? <img draggable={false} src={preview.url} alt="" className="h-full w-full object-cover" /> : 'text' in item ? <Blocks size={24} /> : <Bookmark size={24} />}
       </div>
@@ -114,8 +138,9 @@ function Row({ index, style, data }: ListChildComponentProps<RowData>) {
     {data.items.slice(index * data.columns, (index + 1) * data.columns).map(item => <Card key={item.id} item={item} data={data} grid={data.grid} />)}
   </div></div>;
 }
-export default function PromptLibraryBrowser({ onAddToCanvas, all, visible, filters, onFilters, selected, activeId, onOpen, onSelect, onFavorite, selectionMode, onSelectionMode, showFilters, onToggleFilters, compact = false, searchKind, scrollOffset = 0, onScrollOffset, reveal, onUse, directBlocks, directPrompts, useBusy, textDrag, organizePrompts, allowManualSort, onReorder, onContextAction, onCopyItem, onFindImages, onAddToCompose, contextNodeActions = true, onContextOpen, canReplaceSelection = false }: Rows & {
+export default function PromptLibraryBrowser({ onAddToCanvas, all, visible, filters, onFilters, selected, activeId, onOpen, onSelect, onFavorite, selectionMode, onSelectionMode, showFilters, onToggleFilters, compact = false, searchKind, scrollOffset = 0, onScrollOffset, reveal, grid: controlledGrid, onGridChange, onEdit, onUse, directBlocks, directPrompts, useBusy, textDrag, organizePrompts, allowManualSort, onReorder, onContextAction, onCopyItem, onFindImages, onAddToCompose, contextNodeActions = true, onContextOpen, canReplaceSelection = false }: Rows & {
   allowManualSort?: boolean;
+  grid?: boolean; onGridChange?: (grid: boolean) => void;
   all: PromptLibraryItem[]; visible: PromptLibraryItem[]; filters: PromptLibraryFilters;
   onFilters: (filters: PromptLibraryFilters) => void; onSelectionMode: () => void;
   showFilters: boolean; onToggleFilters: () => void;
@@ -123,10 +148,12 @@ export default function PromptLibraryBrowser({ onAddToCanvas, all, visible, filt
 }) {
   const { t } = useTranslation();
   const browserRef = useRef<HTMLDivElement>(null);
-  const [grid, setGrid] = useState(false);
+  const [localGrid, setLocalGrid] = useState(false);
+  const grid = controlledGrid ?? localGrid;
+  const setGrid = onGridChange ?? setLocalGrid;
   const [context, setContext] = useState<{ item: PromptLibraryItem; x: number; y: number } | null>(null);
   useEffect(() => { if (!context) return; const close = (e: KeyboardEvent) => { if (e.key === 'Escape') setContext(null); }; window.addEventListener('keydown', close); return () => window.removeEventListener('keydown', close); }, [context]);
-  const rows = useMemo(() => ({ items: visible, compact, selected, activeId, onOpen, onSelect, onFavorite, selectionMode, onUse, directBlocks, directPrompts, useBusy, textDrag, organizePrompts, onReorder, onCardContextMenu: onContextAction ? (item: PromptLibraryItem, x: number, y: number) => { setContext({ item, x, y }); onContextOpen?.(); } : undefined }), [visible, compact, selected, activeId, onOpen, onSelect, onFavorite, selectionMode, onUse, directBlocks, directPrompts, useBusy, textDrag, organizePrompts, onReorder, onContextAction, onContextOpen]);
+  const rows = useMemo(() => ({ items: visible, compact, selected, activeId, onOpen, onEdit, onSelect, onFavorite, selectionMode, onUse, directBlocks, directPrompts, useBusy, textDrag, organizePrompts, onReorder, onCardContextMenu: onContextAction ? (item: PromptLibraryItem, x: number, y: number) => { setContext({ item, x, y }); onContextOpen?.(); } : undefined }), [visible, compact, selected, activeId, onOpen, onEdit, onSelect, onFavorite, selectionMode, onUse, directBlocks, directPrompts, useBusy, textDrag, organizePrompts, onReorder, onContextAction, onContextOpen]);
   const contextText = context && !('text' in context.item) ? context.item.editor?.document ? documentText(context.item.editor.document) : context.item : null;
   const contextChannels = contextText ? (['positive', 'negative'] as const).filter(channel => (channel === 'positive' ? contextText.positivePrompt : contextText.negativePrompt)?.trim()) : ['positive' as const];
   const filterCount = filters.tags.length + filters.models.length + Number(filters.favorite) + Number(!!filters.type) + Number(!!filters.category) + Number(!!filters.from || !!filters.to);

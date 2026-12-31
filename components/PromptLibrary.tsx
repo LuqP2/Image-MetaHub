@@ -9,7 +9,7 @@ import { useFeatureAccess } from '../hooks/useFeatureAccess';
 import { usePromptDialogFocus } from '../hooks/usePromptDialogFocus';
 import { emptyEditor, normalizeEditor, compilePrompt, makeDocument } from '../services/promptLibrary/core.mjs';
 import { copyTextToClipboard } from '../utils/imageUtils';
-import { emptyFilters, filterItems, type PromptLibraryFilters } from '../services/promptLibrary/search';
+import { emptyFilters, filterItems, itemTitle, type PromptLibraryFilters } from '../services/promptLibrary/search';
 import { sessionDraft, clearDraft } from '../services/promptLibrary/sessionDraft';
 import { compileBlockForUse } from '../services/promptLibrary/blockFields';
 import PromptLibraryBrowser from './promptLibrary/PromptLibraryBrowser';
@@ -22,10 +22,10 @@ import PromptFolders from './promptLibrary/PromptFolders';
 import PromptTagsInput from './promptLibrary/PromptTagsInput';
 import { buttonClass, fieldClass } from './promptLibrary/PromptVariables';
 
-function UnsavedDialog({ onSave, onDiscard, onCancel }: { onSave: () => void; onDiscard: () => void; onCancel: () => void }) {
+function UnsavedDialog({ onSave, onDiscard, onCancel, saving }: { onSave: () => void; onDiscard: () => void; onCancel: () => void; saving: boolean }) {
   const { t } = useTranslation();
-  const ref = usePromptDialogFocus(onCancel);
-  return <div className="fixed inset-0 z-[11000] flex items-center justify-center bg-black/70 p-4"><section ref={ref} role="dialog" aria-modal="true" aria-label={t('promptLibrary.unsavedChanges')} className="space-y-4 rounded-xl border border-gray-700 bg-gray-900 p-5"><h3 className="font-semibold">{t('promptLibrary.saveBeforeLeaving')}</h3><p className="text-xs text-gray-400">{t('promptLibrary.savedUnchanged')}</p><div className="flex justify-end gap-2"><button className={buttonClass} onClick={onCancel}>{t('promptLibrary.cancel')}</button><button className={buttonClass} onClick={onDiscard}>{t('promptLibrary.discard')}</button><button className={buttonClass + ' !border-accent/40 !bg-accent/15'} onClick={onSave}>{t('promptLibrary.save')}</button></div></section></div>;
+  const ref = usePromptDialogFocus(onCancel, saving);
+  return <div className="fixed inset-0 z-[11000] flex items-center justify-center bg-black/70 p-4"><section ref={ref} role="dialog" aria-modal="true" aria-label={t('promptLibrary.unsavedChanges')} className="space-y-4 rounded-xl border border-gray-700 bg-gray-900 p-5"><h3 className="font-semibold">{t('promptLibrary.saveBeforeLeaving')}</h3><p className="text-xs text-gray-400">{t('promptLibrary.savedUnchanged')}</p><div className="flex justify-end gap-2"><button className={buttonClass} disabled={saving} onClick={onCancel}>{t('promptLibrary.cancel')}</button><button className={buttonClass} disabled={saving} onClick={onDiscard}>{t('promptLibrary.discard')}</button><button className={buttonClass + ' !border-accent/40 !bg-accent/15'} disabled={saving} onClick={onSave}>{t(saving ? 'promptLibrary.saving' : 'promptLibrary.save')}</button></div></section></div>;
 }
 export default function PromptLibrary({ onViewSource, onFindImages, onOpenCanvas, sourcePromptId, onSourcePromptHandled }: { sourcePromptId?: string | null; onSourcePromptHandled?(): void; onOpenCanvas?(): void; onViewSource: (path: string) => void | Promise<void>; onFindImages?: (prompt: string) => void }) {
   const { t } = useTranslation();
@@ -42,6 +42,15 @@ export default function PromptLibrary({ onViewSource, onFindImages, onOpenCanvas
   const [showFilters, setShowFilters] = useState(false);
   const [editing, setEditing] = useState<Partial<SavedPrompt & PromptBlock> | null>(sessionDraft?.initial || null);
   const [editorKey, setEditorKey] = useState(0);
+  const [grid, setGrid] = useState(false);
+  const scrollOffset = useRef(0);
+  const browseSelection = useRef({ kind, id: selectedPromptId });
+  const [savedFeedback, setSavedFeedback] = useState<{ key: 'promptLibrary.saved' | 'promptLibrary.blockSaved' | 'imageViewer.preview.promptSaved'; hiddenItem?: PromptLibraryItem }>();
+  useEffect(() => {
+    if (editing || !savedFeedback || savedFeedback.hiddenItem) return;
+    const timer = window.setTimeout(() => setSavedFeedback(undefined), 4000);
+    return () => window.clearTimeout(timer);
+  }, [editing, savedFeedback]);
   const [composeAppend, setComposeAppend] = useState<{ id: number; text: string; channel: 'positive'; block: PromptBlock }>();
   const composeRequestId = useRef(0);
   const [showTransfer, setShowTransfer] = useState(false);
@@ -55,15 +64,15 @@ export default function PromptLibrary({ onViewSource, onFindImages, onOpenCanvas
   const pendingSaves = useRef(new Map<string, Promise<void>>());
   const suggestionDrafts = useRef(new Map<string, Set<string>>());
   const navigationRequest = useRef(0);
-  const saveIntent = useRef<(() => void) | null>(null);
-  const [pending, setPending] = useState<(() => void) | null>(null);
+  const saveIntent = useRef<((saved?: boolean) => void) | null>(null);
+  const [pending, setPending] = useState<((saved?: boolean) => void) | null>(null);
   const [requestSave, setRequestSave] = useState(0);
   const onDirty = useCallback((value: boolean) => { dirty.current = value; }, []);
   useEffect(() => { void loadLibrary(); }, [loadLibrary]);
   const all: PromptLibraryItem[] = kind === 'prompt' ? prompts : blocks;
   const visible = useMemo(() => filterItems(all, filters).filter(item => folderId === 'all' || (folderId === 'none' ? !item.editor?.folderId : item.editor?.folderId === folderId)), [all, filters, folderId]);
   const active = all.find(item => item.id === selectedPromptId);
-  const change = useCallback((action: () => void) => {
+  const change = useCallback((action: (saved?: boolean) => void) => {
     const request = ++navigationRequest.current;
     const id = selectedPromptId;
     const navigate = () => {
@@ -71,7 +80,7 @@ export default function PromptLibrary({ onViewSource, onFindImages, onOpenCanvas
       if (id && suggestionDrafts.current.get(id)?.size) {
         setActionError('promptLibrary.pendingSuggestions'); return;
       }
-      const proceed = () => { setActionError(''); setComposeAppend(undefined); action(); };
+      const proceed = (saved?: boolean) => { setActionError(''); setComposeAppend(undefined); action(saved); };
       if (dirty.current) setPending(() => proceed);
       else { clearDraft(); proceed(); }
     };
@@ -118,7 +127,8 @@ export default function PromptLibrary({ onViewSource, onFindImages, onOpenCanvas
       const state = useSavedPromptStore.getState();
       const latest = (itemKind === 'block' ? state.blocks : state.prompts).find(item => item.id === id);
       if (!latest) throw new Error('promptLibrary.itemMissing');
-      setKind(itemKind); select(id); setEditing(latest); setEditorKey(key => key + 1);
+      browseSelection.current = { kind, id: selectedPromptId };
+      setReveal(undefined); setKind(itemKind); select(id); setEditing(latest); setEditorKey(key => key + 1);
     } catch (cause) { setActionError(cause instanceof Error ? cause.message : 'promptLibrary.openFailed'); }
   };
   const startEdit = () => change(() => { if (selectedPromptId) void editLatest(selectedPromptId, kind); });
@@ -151,7 +161,8 @@ export default function PromptLibrary({ onViewSource, onFindImages, onOpenCanvas
       if (!latest) throw new Error('promptLibrary.blockMissing');
       setActionError('');
       change(() => {
-        setKind('prompt'); select(null); setShowDuplicates(false);
+        browseSelection.current = { kind, id: selectedPromptId };
+        setReveal(undefined); setKind('prompt'); select(null); setShowDuplicates(false);
         setEditing({ positivePrompt: '', negativePrompt: '', editor: { ...emptyEditor(), document: { ...makeDocument(), positive: [], negative: [] } } });
         setComposeAppend({ id: ++composeRequestId.current, text: latest.text, channel: 'positive', block: latest });
         setEditorKey(key => key + 1); dirty.current = false;
@@ -160,12 +171,43 @@ export default function PromptLibrary({ onViewSource, onFindImages, onOpenCanvas
   };
   const create = () => {
     if (kind === 'block' && !gate()) return;
-    change(() => { setComposeAppend(undefined); setEditing({ editor: { ...emptyEditor(), folderId: folders.some(folder => folder.id === folderId) ? folderId : '' }, positivePrompt: '', negativePrompt: '', text: '' }); setEditorKey(k => k + 1); select(null); dirty.current = false; });
+    change(() => { browseSelection.current = { kind, id: selectedPromptId }; setReveal(undefined); setComposeAppend(undefined); setEditing({ editor: { ...emptyEditor(), folderId: folders.some(folder => folder.id === folderId) ? folderId : '' }, positivePrompt: '', negativePrompt: '', text: '' }); setEditorKey(k => k + 1); select(null); dirty.current = false; });
   };
   const bulk = (patch: { addTags?: string[]; removeTags?: string[]; favorite?: boolean; category?: string; folderId?: string }) => { if (gate()) void run({ action: 'bulk', kind, ids: [...selected], ...patch }); };
-  const afterSaved = (id?: string) => {
-    setComposeAppend(undefined); setRequestSave(0); setEditing(null); select(id || null); setEditorKey(key => key + 1); dirty.current = false;
-    if (saveIntent.current) { const action = saveIntent.current; saveIntent.current = null; setPending(null); action(); }
+  const closeEditor = () => change(saved => {
+    if (saved) return;
+    setEditing(null);
+    setKind(browseSelection.current.kind);
+    const previous = useSavedPromptStore.getState();
+    const items = browseSelection.current.kind === 'block' ? previous.blocks : previous.prompts;
+    select(items.some(item => item.id === browseSelection.current.id) ? browseSelection.current.id : null);
+    dirty.current = false;
+  });
+  const afterSaved = (id?: string, mode?: 'saved' | 'copy') => {
+    setComposeAppend(undefined); setRequestSave(0); setEditing(null); setEditorKey(key => key + 1); dirty.current = false;
+    const state = useSavedPromptStore.getState();
+    const item = (kind === 'block' ? state.blocks : state.prompts).find(entry => entry.id === id);
+    const inFolder = folderId === 'all' || (folderId === 'none' ? !item?.editor?.folderId : item?.editor?.folderId === folderId);
+    const returnsToOtherTab = editing && browseSelection.current.kind !== kind;
+    const shown = item && !returnsToOtherTab && inFolder && filterItems([item], filters).length > 0;
+    if (returnsToOtherTab) setKind(browseSelection.current.kind);
+    select(shown ? item.id : returnsToOtherTab ? browseSelection.current.id : null);
+    if (mode) setSavedFeedback({
+      key: mode === 'copy' ? 'promptLibrary.saved' : kind === 'block' ? 'promptLibrary.blockSaved' : 'imageViewer.preview.promptSaved',
+      hiddenItem: shown ? undefined : item,
+    });
+    if (saveIntent.current) { const action = saveIntent.current; saveIntent.current = null; setPending(null); action(true); }
+  };
+  const locateSaved = (item: PromptLibraryItem) => {
+    setKind('text' in item ? 'block' : 'prompt');
+    setFolderId(item.editor?.folderId || 'none');
+    setFilters(emptyFilters);
+    setSelectionMode(false);
+    setSelected(new Set());
+    setShowDuplicates(false);
+    select(item.id);
+    setReveal({ id: item.id, request: ++navigationRequest.current });
+    setSavedFeedback(undefined);
   };
   const removeFolder = (id: string) => {
     if (removingFolder || !gate()) return;
@@ -237,6 +279,7 @@ export default function PromptLibrary({ onViewSource, onFindImages, onOpenCanvas
     return { prompts: visible as SavedPrompt[], blocks: blocks.filter(item => references.has(item.id)) };
   }, [kind, visible, blocks]);
   return <section className="flex h-full min-h-0 min-w-0 flex-col gap-3 overflow-hidden text-gray-100" aria-label={t('promptLibrary.library')}>
+    {editing ? <div className="min-h-0 min-w-0 flex-1"><PromptEditor key={editorKey} appendText={composeAppend} initial={editing} kind={kind} onDirty={onDirty} onViewSource={onViewSource} requestSave={requestSave} onSaved={afterSaved} onSaveFailed={() => { saveIntent.current = null; setPending(null); setRequestSave(0); }} onClose={closeEditor} /></div> : <>
     <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-gray-700 pb-3">
       <div className="mr-auto flex items-center gap-2"><Bookmark size={18} className="text-accent" /><h2 className="text-sm font-semibold">{t('promptLibrary.library')}</h2></div>
       <div className="app-top-segmented"><button aria-pressed={kind === 'prompt'} className={`app-top-segment ${kind === 'prompt' ? 'app-top-segment-active' : ''}`} onClick={() => resetKind('prompt')}><Bookmark size={14} />{t('promptLibrary.prompts')}</button><button aria-pressed={kind === 'block'} className={`app-top-segment ${kind === 'block' ? 'app-top-segment-active' : ''}`} onClick={() => resetKind('block')}><Blocks size={14} />{t('promptLibrary.blocks')}</button></div>
@@ -249,6 +292,10 @@ export default function PromptLibrary({ onViewSource, onFindImages, onOpenCanvas
         if (gate()) void run({ action: 'folder-reorder', id, anchorId, after });
       }}
       onMutate={async command => { if (!gate()) return; const result = await run(command); if (!result.success) throw new Error('promptLibrary.folderFailed'); }} />
+    {savedFeedback && <div className="flex shrink-0 items-center gap-2 text-xs text-accent">
+      <span role="status">{t(savedFeedback.key)}</span>
+      {savedFeedback.hiddenItem && <button type="button" className={buttonClass} onClick={() => { if (savedFeedback.hiddenItem) locateSaved(savedFeedback.hiddenItem); }}>{t('promptLibrary.openNamed', { title: itemTitle(savedFeedback.hiddenItem) })}</button>}
+    </div>}
     {canvasPrompt && <PromptCardDialog key={canvasPrompt.id} item={canvasPrompt} initialValues={canvasValues} destination onClose={() => setCanvasPrompt(null)} onPrepared={() => { setCanvasPrompt(null); onOpenCanvas?.(); }} />}
     {copyStatus && <p role="status" className="text-xs text-accent">{translatePromptMessage(copyStatus, t)}</p>}
     {(error || actionError) && <div role="alert" className="shrink-0 rounded border border-red-500/40 p-2 text-sm text-red-400">{translatePromptMessage(actionError || error || '', t)}<button className={buttonClass + ' ml-2'} onClick={() => void loadLibrary()}>{t('promptLibrary.retry')}</button></div>}
@@ -257,18 +304,20 @@ export default function PromptLibrary({ onViewSource, onFindImages, onOpenCanvas
       {selected.size > 0 && <div className="flex flex-wrap items-end gap-2"><div className="w-56"><PromptTagsInput label={t('promptLibrary.bulkTags')} tags={bulkTags} onChange={setBulkTags} suggestions={all.flatMap(i => i.editor?.tags || [])} /></div><button className={buttonClass} onClick={() => bulk({ addTags: bulkTags })}>{t('promptLibrary.addTags')}</button><button className={buttonClass} onClick={() => bulk({ removeTags: bulkTags })}>{t('promptLibrary.removeTags')}</button><button className={buttonClass} onClick={() => bulk({ favorite: true })}>{t('promptLibrary.favorite')}</button><button className={buttonClass} onClick={() => bulk({ favorite: false })}>{t('promptLibrary.unfavorite')}</button><label>{t('promptLibrary.moveFolder')}<select aria-label={t('promptLibrary.moveSelectedFolder')} value="" className={fieldClass} onChange={event => { if (event.target.value) bulk({ folderId: event.target.value === 'none' ? '' : event.target.value }); }}><option value="">{t('promptLibrary.chooseFolder')}</option><option value="none">{t('promptLibrary.unfiled')}</option>{folders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}</select></label><button className={buttonClass} onClick={() => setShowTransfer(true)}>{t('promptLibrary.exportSelected')}</button>{kind === 'block' && <><input aria-label={t('promptLibrary.bulkCategory')} className={fieldClass + ' !w-32'} placeholder={t('promptLibrary.category')} value={bulkCategory} onChange={e => setBulkCategory(e.target.value)} /><button className={buttonClass} onClick={() => bulk({ category: bulkCategory })}>{t('promptLibrary.setCategory')}</button></>}</div>}
     </div>}
     <div className="relative flex min-h-0 min-w-0 flex-1 gap-3">
-      {showFilters && (!editing || editing.id) && <div className="absolute inset-y-0 left-0 z-10 w-60 bg-gray-950 lg:static lg:shrink-0"><PromptLibraryFiltersPanel all={all} kind={kind} filters={filters} onChange={setBrowseFilters} onClose={() => setShowFilters(false)} /></div>}
-      <div className={`min-h-0 min-w-0 flex-1 ${editing || active ? 'hidden lg:block' : ''} ${editing && !editing.id ? 'lg:!hidden' : ''}`}>
-        {isLoading && !all.length ? <p>{t('promptLibrary.loadingSaved')}</p> : <PromptLibraryBrowser reveal={reveal} organizePrompts={kind === 'prompt'} allowManualSort={allowManualSort}
-          onReorder={allowManualSort && filters.sort === 'manual' ? reorderPrompt : undefined} onAddToCanvas={item => change(() => { const latest = useSavedPromptStore.getState().prompts.find(prompt => prompt.id === item.id); if (!latest) { setActionError('promptLibrary.promptMissing'); return; } setCanvasValues({}); setCanvasPrompt(latest); })} onAddToCompose={addToCompose} all={all} visible={visible} filters={filters} onFilters={setBrowseFilters} selected={selected} selectionMode={selectionMode} onSelectionMode={() => { setSelectionMode(!selectionMode); setSelected(new Set()); }} activeId={editing?.id || active?.id} contextNodeActions={false} onFindImages={onFindImages ? findImages : undefined} onCopyItem={item => void copyItem(item)} onContextAction={(item, action) => {
+      {showFilters && <div className="absolute inset-y-0 left-0 z-10 w-60 bg-gray-950 lg:static lg:shrink-0"><PromptLibraryFiltersPanel all={all} kind={kind} filters={filters} onChange={setBrowseFilters} onClose={() => setShowFilters(false)} /></div>}
+      <div className={`min-h-0 min-w-0 flex-1 ${active ? 'hidden lg:block' : ''}`}>
+        {isLoading && !all.length ? <p>{t('promptLibrary.loadingSaved')}</p> : <PromptLibraryBrowser grid={grid} onGridChange={setGrid} scrollOffset={scrollOffset.current} onScrollOffset={offset => { scrollOffset.current = offset; }}
+          onEdit={item => change(() => { void editLatest(item.id, 'text' in item ? 'block' : 'prompt'); })} reveal={reveal} organizePrompts={kind === 'prompt'} allowManualSort={allowManualSort}
+          onReorder={allowManualSort && filters.sort === 'manual' ? reorderPrompt : undefined} onAddToCanvas={item => change(() => { const latest = useSavedPromptStore.getState().prompts.find(prompt => prompt.id === item.id); if (!latest) { setActionError('promptLibrary.promptMissing'); return; } setCanvasValues({}); setCanvasPrompt(latest); })} onAddToCompose={addToCompose} all={all} visible={visible} filters={filters} onFilters={setBrowseFilters} selected={selected} selectionMode={selectionMode} onSelectionMode={() => { setSelectionMode(!selectionMode); setSelected(new Set()); }} activeId={active?.id} contextNodeActions={false} onFindImages={onFindImages ? findImages : undefined} onCopyItem={item => void copyItem(item)} onContextAction={(item, action) => {
           if (action === 'edit') change(() => { void editLatest(item.id, 'text' in item ? 'block' : 'prompt'); });
           else if (action === 'duplicate') change(() => { void run({ action: 'duplicate', kind, id: item.id }).then(result => { if (result.success) { setEditing(null); select(result.id || null); setShowDuplicates(false); dirty.current = false; } }); });
           else if (action === 'remove' && window.confirm(t('promptLibrary.deleteConfirm'))) void run({ action: 'remove', kind, id: item.id }).then(result => { if (result.success && selectedPromptId === item.id) select(null); });
         }} onOpen={open} onSelect={selectId} onFavorite={favorite} showFilters={showFilters} onToggleFilters={() => setShowFilters(!showFilters)} />}
       </div>
-      {editing ? <div aria-label={t('promptLibrary.selectedItem')} className={editing.id ? "flex min-h-0 w-full min-w-0 flex-col gap-2 lg:w-[42%] lg:min-w-[340px] lg:max-w-xl" : "min-h-0 min-w-0 flex-1"}><PromptEditor withinPanel={!!editing.id} key={editorKey} appendText={composeAppend} initial={editing} kind={kind} onDirty={onDirty} onViewSource={onViewSource} requestSave={requestSave} onSaved={afterSaved} onSaveFailed={() => { saveIntent.current = null; setPending(null); setRequestSave(0); }} onClose={() => change(() => { setEditing(null); dirty.current = false; })} /></div> : active && <div aria-label={t('promptLibrary.selectedItem')} className="flex min-h-0 w-full min-w-0 flex-col gap-2 lg:w-[42%] lg:min-w-[340px] lg:max-w-xl"><label className="text-xs">{t('promptLibrary.folder')}<select aria-label={t('promptLibrary.moveItemFolder')} className={fieldClass} value={active.editor?.folderId || ''} onChange={event => { const value = event.target.value; if (gate()) change(() => { void run({ action: 'bulk', kind, ids: [active.id], folderId: value }); }); }}><option value="">{t('promptLibrary.unfiled')}</option>{folders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}</select></label><PromptDetails key={active.id} item={active} onAddToCanvas={(item, values) => change(() => { setCanvasValues(values); setCanvasPrompt(item); })} onPendingSave={operation => trackPendingSave(active.id, operation)} onSuggestionDraftChange={(name, dirty) => trackSuggestionDraft(active.id, name, dirty)} onEdit={startEdit} onClose={() => change(() => { select(null); setShowDuplicates(false); })} onFavorite={favorite} onDuplicate={duplicate} onRemove={remove} onDuplicates={() => setShowDuplicates(!showDuplicates)} onFindImages={onFindImages} onViewSource={onViewSource} />{showDuplicates && <PromptDuplicatesPanel item={active} items={all} onOpen={open} />}</div>}
+      {active && <div aria-label={t('promptLibrary.selectedItem')} className="flex min-h-0 w-full min-w-0 flex-col gap-2 lg:w-[42%] lg:min-w-[340px] lg:max-w-xl"><label className="text-xs">{t('promptLibrary.folder')}<select aria-label={t('promptLibrary.moveItemFolder')} className={fieldClass} value={active.editor?.folderId || ''} onChange={event => { const value = event.target.value; if (gate()) change(() => { void run({ action: 'bulk', kind, ids: [active.id], folderId: value }); }); }}><option value="">{t('promptLibrary.unfiled')}</option>{folders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}</select></label><PromptDetails key={active.id} item={active} onAddToCanvas={(item, values) => change(() => { setCanvasValues(values); setCanvasPrompt(item); })} onPendingSave={operation => trackPendingSave(active.id, operation)} onSuggestionDraftChange={(name, dirty) => trackSuggestionDraft(active.id, name, dirty)} onEdit={startEdit} onClose={() => change(() => { select(null); setShowDuplicates(false); })} onFavorite={favorite} onDuplicate={duplicate} onRemove={remove} onDuplicates={() => setShowDuplicates(!showDuplicates)} onFindImages={onFindImages} onViewSource={onViewSource} />{showDuplicates && <PromptDuplicatesPanel item={active} items={all} onOpen={open} />}</div>}
     </div>
-    {pending && <UnsavedDialog onSave={() => { saveIntent.current = pending; setRequestSave(n => n + 1); }} onDiscard={() => { const action = pending; setPending(null); saveIntent.current = null; clearDraft(); dirty.current = false; action(); }} onCancel={() => { setPending(null); saveIntent.current = null; }} />}
+    </>}
+    {pending && <UnsavedDialog saving={requestSave > 0} onSave={() => { saveIntent.current = pending; setRequestSave(n => n + 1); }} onDiscard={() => { const action = pending; setPending(null); saveIntent.current = null; clearDraft(); dirty.current = false; action(); }} onCancel={() => { setPending(null); saveIntent.current = null; }} />}
     {showTransfer && <PromptImportExportDialog snapshot={{ ...exportSnapshot, folders }} librarySnapshot={{ prompts, blocks, folders }} filteredSnapshot={selected.size ? { ...filteredSnapshot, folders } : undefined} scope={selected.size ? t('promptLibrary.selectedItems') : visible.length !== all.length ? t('promptLibrary.filteredItems') : t('promptLibrary.allViewItems')} onClose={() => setShowTransfer(false)} />}
   </section>;
 }
