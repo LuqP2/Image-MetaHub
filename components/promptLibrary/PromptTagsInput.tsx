@@ -3,8 +3,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { buttonClass, fieldClass } from './PromptVariables';
 
-export default function PromptTagsInput({ tags, onChange, suggestions = [], label, disabled = false, compact = false }: {
-  tags: string[]; onChange: (tags: string[]) => void; suggestions?: string[]; label?: string; disabled?: boolean; compact?: boolean;
+export default function PromptTagsInput({ tags, onChange, suggestions = [], label, disabled = false, compact = false, inlineSuggestions = false }: {
+  tags: string[]; onChange: (tags: string[]) => void; suggestions?: string[]; label?: string; disabled?: boolean; compact?: boolean; inlineSuggestions?: boolean;
 }) {
   const { t } = useTranslation();
   const [input, setInput] = useState('');
@@ -24,9 +24,9 @@ export default function PromptTagsInput({ tags, onChange, suggestions = [], labe
       {tags.filter(Boolean).map(tag => <span key={tag} className="inline-flex items-center gap-1 rounded-full border border-gray-700 px-2 py-0.5 text-xs">
         {tag}<button type="button" disabled={disabled} aria-label={t('promptLibrary.removeTagNamed', { tag })} onClick={() => onChange(tags.filter(t => t !== tag))}><X size={12} /></button>
       </span>)}
-      <div className="relative">
+      <div className={inlineSuggestions && open ? 'w-full' : 'relative'}>
         <button type="button" className={buttonClass + (compact ? ' !h-6 !min-h-0 !px-2 !py-0 !text-[11px] !leading-4' : ' !py-1')} disabled={disabled} aria-expanded={open} onClick={() => setOpen(!open)}>{t('promptLibrary.addTag')}</button>
-        {open && <div className="absolute left-0 top-full z-30 mt-1 w-52 rounded-lg border border-gray-700 bg-gray-900 p-2 shadow-xl">
+        {open && <div className={'mt-1 rounded-lg border border-gray-700 bg-gray-900 p-2 ' + (inlineSuggestions ? 'w-full' : 'absolute left-0 top-full z-30 w-52 shadow-xl')}>
           <input ref={inputRef} autoFocus aria-label={t('promptLibrary.searchTag')} readOnly={disabled} className={fieldClass + ' !py-1 !text-xs'} placeholder={t('promptLibrary.searchCreate')} value={input}
             onChange={event => { const text = event.target.value; if (text.includes(',')) add(text); else setInput(text); }}
             onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); add(input); } }} />

@@ -8,7 +8,7 @@ import { buildEffectiveMetadata } from '../utils/editableMetadata';
 import { getRelativeImagePath } from '../utils/imagePaths';
 import { emptyEditor } from '../services/promptLibrary/core.mjs';
 
-interface SavePromptOptions {
+export interface SavePromptOptions {
   directoryPath?: string | null;
   showOriginal?: boolean;
   shadowMetadata?: ShadowMetadata | null;
@@ -105,31 +105,23 @@ export function useIsPromptSaved(positivePrompt: unknown, negativePrompt: unknow
 }
 
 export function usePromptBookmark(positivePrompt: unknown, negativePrompt: unknown) {
-  const isPromptSaved = useIsPromptSaved(positivePrompt, negativePrompt);
+  const findPrompt = findMatchingPrompt(positivePrompt, negativePrompt);
+  const savedPrompt = useSavedPromptStore(state => findPrompt(state.prompts));
   const savePrompt = useSavePrompt();
   const pending = useRef(false);
   const [isBookmarkPending, setIsBookmarkPending] = useState(false);
 
-  const togglePromptBookmark = async (image: IndexedImage, options: SavePromptOptions) => {
+  const saveBookmark = async (image: IndexedImage, options: SavePromptOptions) => {
     if (pending.current) return;
     pending.current = true;
     setIsBookmarkPending(true);
     try {
-      const state = useSavedPromptStore.getState();
-      const saved = findMatchingPrompt(positivePrompt, negativePrompt)(state.prompts);
-      if (saved) {
-        await state.remove(saved.id);
-        return formatMessage(useSettingsStore.getState().language, 'imageViewer.preview.promptRemoved');
-      }
-      const result = await savePrompt(image, options);
-      return formatMessage(useSettingsStore.getState().language, result.status === 'already-saved'
-        ? 'imageViewer.preview.promptAlreadySaved'
-        : 'imageViewer.preview.promptSaved');
+      return await savePrompt(image, options);
     } finally {
       pending.current = false;
       setIsBookmarkPending(false);
     }
   };
 
-  return { isPromptSaved, isBookmarkPending, togglePromptBookmark };
+  return { savedPrompt, isBookmarkPending, saveBookmark };
 }

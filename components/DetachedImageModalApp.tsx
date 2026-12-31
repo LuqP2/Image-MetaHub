@@ -1,3 +1,4 @@
+import { initializeSavedPromptSynchronization } from '../store/useSavedPromptStore';
 import { useTranslation, type MessageKey } from '../i18n/useTranslation';
 import { formatMessage } from '../i18n/messages.mjs';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -65,6 +66,8 @@ const DetachedImageModalApp: React.FC = () => {
     void Promise.resolve(useLicenseStore.persist.rehydrate())
       .then(() => useLicenseStore.getState().checkLicenseStatus());
   }, []);
+
+  useEffect(() => initializeSavedPromptSynchronization(), []);
 
   const sendCommand = useCallback(async (
     command: ImageViewerCommand,
@@ -247,6 +250,11 @@ const DetachedImageModalApp: React.FC = () => {
       onOpenLineageImage={(target) => void sendCommand({ type: 'open-lineage-image', imageId: target.id })}
       prefetchPrevious={prefetchPrevious}
       prefetchNext={prefetchNext}
+      onOpenSavedPrompt={async (promptId) => {
+        const result = await sendCommand({ type: 'open-saved-prompt', promptId });
+        if (!result.success) throw new Error(result.error);
+        await window.electronAPI?.imageViewerWindowAction({ sessionId: snapshot.sessionId, action: 'close' });
+      }}
       onClose={() => void window.electronAPI?.imageViewerWindowAction({ sessionId: snapshot.sessionId, action: 'close' })}
       onImageDeleted={(imageId) => void sendCommand({ type: 'image-deleted', imageId })}
       onImageRenamed={(oldImageId, newImageId, newRelativePath) => void sendCommand({ type: 'image-renamed', oldImageId, newImageId, newRelativePath })}

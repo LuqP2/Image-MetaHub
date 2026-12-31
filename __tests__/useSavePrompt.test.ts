@@ -83,30 +83,27 @@ describe('saved prompt composition', () => {
     });
   });
 
-  it('saves on the first bookmark click and removes the matching prompt on the second', async () => {
+  it('returns the persisted prompt and ignores a second click while saving', async () => {
     const target = image();
     const prompt = {
       ...composeSavedPromptInput(target, null),
       id: 'saved-bookmark',
       createdAt: 1,
     };
-    const other = { ...prompt, id: 'other', negativePrompt: 'different negative' };
     const save = vi.fn().mockResolvedValue({ status: 'saved', prompt });
-    const remove = vi.fn().mockResolvedValue({ id: prompt.id, removed: true });
     window.electronAPI = {
       savedPromptsSave: async (...args: unknown[]) => ({ success: true, data: await save(...args) }),
-      savedPromptsRemove: async (...args: unknown[]) => ({ success: true, data: await remove(...args) }),
     } as never;
-    useSavedPromptStore.setState({ prompts: [other] });
     const { result } = renderHook(() => usePromptBookmark(prompt.positivePrompt, prompt.negativePrompt));
 
-    expect(result.current.isPromptSaved).toBe(false);
-    await act(async () => { await result.current.togglePromptBookmark(target, {}); });
-    expect(result.current.isPromptSaved).toBe(true);
-    await act(async () => { await result.current.togglePromptBookmark(target, {}); });
-    expect(remove).toHaveBeenCalledWith(prompt.id);
-    expect(result.current.isPromptSaved).toBe(false);
-    expect(useSavedPromptStore.getState().prompts).toEqual([other]);
+    expect(result.current.savedPrompt).toBeUndefined();
+    await act(async () => {
+      const first = result.current.saveBookmark(target, {});
+      expect(await result.current.saveBookmark(target, {})).toBeUndefined();
+      expect(await first).toEqual({ status: 'saved', prompt });
+    });
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(result.current.savedPrompt).toEqual(prompt);
   });
 
   it('reports a saved state only for the exact positive and negative prompt pair', () => {
