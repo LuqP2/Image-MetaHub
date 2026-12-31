@@ -74,8 +74,8 @@ function Card({ item, data, grid }: { item: PromptLibraryItem; data: RowData; gr
   const compiled = data.textDrag ? 'text' in item ? compileBlockForUse(item, () => 0) : compilePrompt(item) : null;
   const dragText = compiled?.positivePrompt || compiled?.negativePrompt || '';
   const resolveDragText = (channel?: 'positive' | 'negative') => 'text' in item ? compileBlockForUse(item).positivePrompt : channel === 'negative' ? compiled?.negativePrompt || '' : channel === 'positive' ? compiled?.positivePrompt || '' : dragText;
-  const organize = data.organizePrompts && !('text' in item) && !data.selectionMode;
-  const reorder = organize ? data.onReorder : undefined;
+  const organize = data.organizePrompts && (!data.selectionMode || data.selected.has(item.id));
+  const reorder = organize && !data.selectionMode && !('text' in item) ? data.onReorder : undefined;
   const canDragText = compiled && !compiled.errors.length && !!dragText.trim() && !data.useBusy && !data.selectionMode;
   return <article draggable={Boolean(organize || canDragText)}
     onDragStart={event => {
@@ -138,8 +138,9 @@ function Row({ index, style, data }: ListChildComponentProps<RowData>) {
     {data.items.slice(index * data.columns, (index + 1) * data.columns).map(item => <Card key={item.id} item={item} data={data} grid={data.grid} />)}
   </div></div>;
 }
-export default function PromptLibraryBrowser({ onAddToCanvas, all, visible, filters, onFilters, selected, activeId, onOpen, onSelect, onFavorite, selectionMode, onSelectionMode, showFilters, onToggleFilters, compact = false, searchKind, scrollOffset = 0, onScrollOffset, reveal, grid: controlledGrid, onGridChange, onEdit, onUse, directBlocks, directPrompts, useBusy, textDrag, organizePrompts, allowManualSort, onReorder, onContextAction, onCopyItem, onFindImages, onAddToCompose, contextNodeActions = true, onContextOpen, canReplaceSelection = false }: Rows & {
+export default function PromptLibraryBrowser({ onAddToCanvas, all, visible, filters, onFilters, selected, activeId, onOpen, onSelect, onFavorite, selectionMode, onSelectionMode, showFilters, onToggleFilters, compact = false, searchKind, scrollOffset = 0, onScrollOffset, reveal, grid: controlledGrid, onGridChange, onEdit, onUse, directBlocks, directPrompts, useBusy, textDrag, organizePrompts, allowManualSort, onReorder, onContextAction, onCopyItem, onFindImages, onAddToCompose, contextNodeActions = true, onContextOpen, canReplaceSelection = false, folderControls, emptyFolder, onNewItem }: Rows & {
   allowManualSort?: boolean;
+  folderControls?: React.ReactNode; emptyFolder?: boolean; onNewItem?: () => void;
   grid?: boolean; onGridChange?: (grid: boolean) => void;
   all: PromptLibraryItem[]; visible: PromptLibraryItem[]; filters: PromptLibraryFilters;
   onFilters: (filters: PromptLibraryFilters) => void; onSelectionMode: () => void;
@@ -169,6 +170,7 @@ export default function PromptLibraryBrowser({ onAddToCanvas, all, visible, filt
       {onFindImages && <button role="menuitem" className="block w-full rounded px-3 py-2 text-left hover:bg-gray-800" disabled={!('text' in context.item ? context.item.text.trim() : contextText?.positivePrompt?.trim() || contextText?.negativePrompt?.trim())} onClick={() => { onFindImages(context.item); setContext(null); }}>{t('promptLibrary.findImages')}</button>}
       {contextNodeActions && <><div className="my-1 border-t border-gray-700" />{contextChannels.map(channel => <React.Fragment key={channel}>{(['append', 'replace', 'replaceSelection'] as const).map(action => <button key={action} role="menuitem" disabled={useBusy || (action === 'replaceSelection' && !canReplaceSelection)} className="block w-full rounded px-3 py-2 text-left hover:bg-gray-800 disabled:opacity-40" onClick={() => { onContextAction?.(context.item, action, channel); setContext(null); }}>{t(action === 'replaceSelection' ? contextChannels.length > 1 ? channel === 'negative' ? 'promptLibrary.replaceSelectedNegative' : 'promptLibrary.replaceSelectedPrompt' : 'promptLibrary.replaceSelected' : action === 'append' ? contextChannels.length > 1 ? channel === 'negative' ? 'promptLibrary.addSelectedNegative' : 'promptLibrary.addSelectedPrompt' : 'promptLibrary.addSelectedNode' : contextChannels.length > 1 ? channel === 'negative' ? 'promptLibrary.replaceNodeNegative' : 'promptLibrary.replaceNodePrompt' : 'promptLibrary.replaceNodeText')}</button>)}</React.Fragment>)}</>}
     </div></>, document.body)}
+    {folderControls && <div className="flex flex-wrap items-center gap-2 empty:hidden">{folderControls}</div>}
     <div className="flex gap-2">
       {compact ? <div className="min-w-0 flex-1"><WorkspaceSearch label={blockSearch ? t('promptLibrary.searchSavedBlocks') : t('promptLibrary.searchSavedPrompts')} placeholder={placeholder} query={filters.query} onChange={query => onFilters({ ...filters, query })} /></div> :
         <input type="search" aria-label={t('promptLibrary.searchSavedPrompts')} className={fieldClass + ' min-w-0'} placeholder={placeholder} value={filters.query} onChange={e => onFilters({ ...filters, query: e.target.value })} />}
@@ -183,7 +185,9 @@ export default function PromptLibraryBrowser({ onAddToCanvas, all, visible, filt
     </div>
     {filterCount > 0 && <div className="flex flex-wrap gap-1 text-xs text-gray-400">{[...filters.tags, ...filters.models, filters.favorite && t('promptLibrary.favorites'), filters.type && (filters.type === 'template' ? t('promptLibrary.template') : filters.type === 'prompt' ? t('promptLibrary.promptType') : filters.type === 'block' ? t('promptLibrary.blockType') : filters.type), filters.category, (filters.from || filters.to) && t('promptLibrary.dateRange')].filter(Boolean).map((label, index) => <span key={index} className="rounded-full border border-gray-700 px-2 py-1">{label}</span>)}<button className="px-2 text-accent" onClick={() => onFilters({ ...filters, tags: [], models: [], favorite: false, type: '', category: '', from: '', to: '' })}>{t('promptLibrary.clearFilters')}</button></div>}
     <div className="min-h-0 flex-1">
-      {!visible.length ? <div className="flex h-full flex-col items-center justify-center gap-2 p-5 text-center text-sm text-gray-400"><Bookmark size={28} /><p>{all.length ? (blockSearch ? t('promptLibrary.noMatchingBlocks') : t('promptLibrary.noMatchingPrompts')) : blockSearch ? t('promptLibrary.noSavedBlocks') : t('promptLibrary.noSavedPrompts')}</p><p className="text-xs">{all.length ? t('promptLibrary.trySearch') : t('promptLibrary.getStarted')}</p></div> : <AutoSizer>{({ width, height }) => {
+      {!visible.length ? <div className="flex h-full flex-col items-center justify-center gap-2 p-5 text-center text-sm text-gray-400"><Bookmark size={28} /><p>{emptyFolder ? t('promptLibrary.folderEmpty') : all.length ? (blockSearch ? t('promptLibrary.noMatchingBlocks') : t('promptLibrary.noMatchingPrompts')) : blockSearch ? t('promptLibrary.noSavedBlocks') : t('promptLibrary.noSavedPrompts')}</p>{emptyFolder && onNewItem ? <button type="button" className={buttonClass} onClick={onNewItem}>{t(blockSearch ? 'promptLibrary.newBlock' : 'promptLibrary.newPrompt')}</button>
+        : all.length && filters.query ? <button type="button" className={buttonClass} onClick={() => onFilters({ ...filters, query: '' })}>{t('librarySearch.clearSearch')}</button>
+        : <p className="text-xs">{all.length ? t('promptLibrary.trySearch') : t('promptLibrary.getStarted')}</p>}</div> : <AutoSizer>{({ width, height }) => {
         const columns = grid ? Math.max(1, Math.floor(width / 230)) : 1;
         const itemSize = grid ? 244 : directPrompts || directBlocks ? (compact ? 116 : 140) : 112;
         const revealIndex = reveal ? visible.findIndex(item => item.id === reveal.id) : -1;

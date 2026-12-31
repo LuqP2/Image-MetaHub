@@ -59,6 +59,7 @@ const statusKeys = [
   'promptLibrary.loadLibraryFailed',
   'promptLibrary.loadSavedFailed',
   'promptLibrary.folderFailed', 'promptLibrary.folderNameInvalid', 'promptLibrary.folderExists', 'promptLibrary.folderMissing',
+  'promptLibrary.folderCycle', 'promptLibrary.folderHasChildren',
   'promptLibrary.variableNames', 'promptLibrary.unknownVariableType', 'promptLibrary.unsupportedDocument',
   'promptLibrary.partsList', 'promptLibrary.invalidPart', 'promptLibrary.unsupportedEditor', 'promptLibrary.promptRequired',
 ] as const;

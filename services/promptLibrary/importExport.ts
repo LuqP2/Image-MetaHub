@@ -1,5 +1,6 @@
 import type { PromptBlock, SavedPrompt, PromptLibrarySnapshot } from '../../types';
 import { emptyEditor, equivalentItem, makeDocument, normalizeEditor, portableItem, prepareItem } from './core.mjs';
+import { folderPath, orderImportedFolders } from './folderTree.mjs';
 import { itemTitle } from './search';
 export function parseCsv(text: string): string[][] {
   text = text.replace(/^\uFEFF/, '');
@@ -51,16 +52,17 @@ export function parseCsv(text: string): string[][] {
 export function parseImport(text: string, format: 'json' | 'csv'): PromptLibrarySnapshot {
   if(format === 'json') {
     const envelope = JSON.parse(text);
-    if(envelope.format !== 'image-metahub-prompt-library' || ![1, 2].includes(envelope.schemaVersion) || !Array.isArray(envelope.prompts) || !Array.isArray(envelope.blocks))
+    if(envelope.format !== 'image-metahub-prompt-library' || ![1, 2, 3].includes(envelope.schemaVersion) || !Array.isArray(envelope.prompts) || !Array.isArray(envelope.blocks))
       throw new Error('Unsupported Prompt Library JSON.');
     const clean = (kind: 'prompt' | 'block', item: SavedPrompt | PromptBlock) => {
       const value = { ...portableItem(item), ...prepareItem(kind, item) };
       value.editor.preview = null;
       return value;
     };
-    const folders = envelope.schemaVersion === 2 ? envelope.folders : [];
-    if (!Array.isArray(folders) || folders.some(folder => !folder || typeof folder.id !== 'string' || !folder.id || typeof folder.name !== 'string' || !folder.name.trim() || folder.name.trim().length > 100) || new Set(folders.map(folder => folder.id)).size !== folders.length) throw new Error('Invalid folders in Prompt Library JSON.');
-    if ([...envelope.prompts, ...envelope.blocks].some(item => item.editor?.folderId && !folders.some(folder => folder.id === item.editor.folderId))) throw new Error('An imported item refers to an unknown folder.');
+    const folders = orderImportedFolders(envelope.schemaVersion === 1 ? [] : envelope.folders)
+      .map(folder => envelope.schemaVersion === 2 ? { id: folder.id, name: folder.name } : folder);
+    const folderIds = new Set(folders.map(folder => folder.id));
+    if ([...envelope.prompts, ...envelope.blocks].some(item => item?.editor?.folderId && !folderIds.has(item.editor.folderId))) throw new Error('An imported item refers to an unknown folder.');
     return { folders, prompts: envelope.prompts.map((p: SavedPrompt) => clean('prompt', p)), blocks: envelope.blocks.map((b: PromptBlock) => clean('block', b)) };
   }
   const rows = parseCsv(text);
@@ -84,7 +86,25 @@ export function parseImport(text: string, format: 'json' | 'csv'): PromptLibrary
   });
   return { prompts, blocks: [] };
 }
-export function exportJson(snapshot: PromptLibrarySnapshot) { return JSON.stringify({ format: 'image-metahub-prompt-library', schemaVersion: 2, folders: (snapshot.folders ?? []).map(({ id, name }) => ({ id, name })), prompts: snapshot.prompts.map(portableItem), blocks: snapshot.blocks.map(portableItem) }, null, 2); }
+export function exportJson(snapshot: PromptLibrarySnapshot, includeEmptyFolders = true) {
+  const allFolders = snapshot.folders ?? [];
+  const byId = new Map(allFolders.map(folder => [folder.id, folder]));
+  const referenced = new Set<string>();
+  if (!includeEmptyFolders) {
+    for (const item of [...snapshot.prompts, ...snapshot.blocks]) {
+      if (!item.editor?.folderId) continue;
+      for (const folder of folderPath(byId, item.editor.folderId)) referenced.add(folder.id);
+    }
+  }
+  const folders = allFolders.filter(folder => includeEmptyFolders || referenced.has(folder.id));
+  return JSON.stringify({
+    format: 'image-metahub-prompt-library',
+    schemaVersion: 3,
+    folders,
+    prompts: snapshot.prompts.map(portableItem),
+    blocks: snapshot.blocks.map(portableItem),
+  }, null, 2);
+}
 export function exportCsv(prompts: SavedPrompt[], resolved: Map<string, {
   positivePrompt: string;
   negativePrompt: string;

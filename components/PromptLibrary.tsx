@@ -18,6 +18,8 @@ import PromptDetails from './promptLibrary/PromptDetails';
 import PromptEditor from './promptLibrary/PromptEditor';
 import PromptImportExportDialog from './promptLibrary/PromptImportExportDialog';
 import PromptDuplicatesPanel from './promptLibrary/PromptDuplicatesPanel';
+import { folderAndDescendants, folderPath, groupFolders } from '../services/promptLibrary/folderTree.mjs';
+import PromptFolderPicker from './promptLibrary/PromptFolderPicker';
 import PromptFolders from './promptLibrary/PromptFolders';
 import PromptTagsInput from './promptLibrary/PromptTagsInput';
 import { buttonClass, fieldClass } from './promptLibrary/PromptVariables';
@@ -36,10 +38,42 @@ export default function PromptLibrary({ onViewSource, onFindImages, onOpenCanvas
   const [kind, setKind] = useState<'prompt' | 'block'>(sessionDraft?.kind ?? 'prompt');
   const [removingFolder, setRemovingFolder] = useState(false);
   const [folderId, setFolderId] = useState('all');
+  const [includeSubfolders, setIncludeSubfolders] = useState(true);
+  const [searchAllFolders, setSearchAllFolders] = useState(false);
+  const [foldersOpen, setFoldersOpen] = useState(() => {
+    try {
+      const stored = localStorage.getItem('imh-prompt-sidebar-open');
+      return stored === null ? window.innerWidth >= 900 : stored === 'true';
+    }
+    catch { return window.innerWidth >= 900; }
+  });
+  const [sidebarWidth, setSidebarWidth] = useState(() => {
+    try { return Math.max(180, Math.min(360, Number(localStorage.getItem('imh-prompt-sidebar-width')) || 232)); }
+    catch { return 232; }
+  });
+  const resizeStart = useRef<{ x: number; width: number }>();
+  const [folderFeedback, setFolderFeedback] = useState<{ key: 'promptLibrary.folderUpdated' | 'promptLibrary.itemsMoved'; undo?: () => void }>();
+  useEffect(() => {
+    try {
+      localStorage.setItem('imh-prompt-sidebar-open', String(foldersOpen));
+      localStorage.setItem('imh-prompt-sidebar-width', String(sidebarWidth));
+    } catch { /* Storage can be unavailable. */ }
+  }, [foldersOpen, sidebarWidth]);
+  useEffect(() => {
+    if (!folderFeedback) return;
+    const timer = window.setTimeout(() => setFolderFeedback(undefined), folderFeedback.undo ? 8000 : 4000);
+    return () => window.clearTimeout(timer);
+  }, [folderFeedback]);
   const [filters, setFilters] = useState<PromptLibraryFilters>(emptyFilters);
   const [selected, setSelected] = useState(new Set<string>());
   const [selectionMode, setSelectionMode] = useState(false);
-  const [showFilters, setShowFilters] = useState(false);
+  const [showFilters, setShowFilters] = useState(() => {
+    try { return localStorage.getItem('imh-prompt-sidebar-filters') === 'true'; }
+    catch { return false; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('imh-prompt-sidebar-filters', String(showFilters)); } catch { /* Storage can be unavailable. */ }
+  }, [showFilters]);
   const [editing, setEditing] = useState<Partial<SavedPrompt & PromptBlock> | null>(sessionDraft?.initial || null);
   const [editorKey, setEditorKey] = useState(0);
   const [grid, setGrid] = useState(false);
@@ -70,7 +104,17 @@ export default function PromptLibrary({ onViewSource, onFindImages, onOpenCanvas
   const onDirty = useCallback((value: boolean) => { dirty.current = value; }, []);
   useEffect(() => { void loadLibrary(); }, [loadLibrary]);
   const all: PromptLibraryItem[] = kind === 'prompt' ? prompts : blocks;
-  const visible = useMemo(() => filterItems(all, filters).filter(item => folderId === 'all' || (folderId === 'none' ? !item.editor?.folderId : item.editor?.folderId === folderId)), [all, filters, folderId]);
+  const byFolderId = useMemo(() => new Map(folders.map(folder => [folder.id, folder])), [folders]);
+  const childFolders = useMemo(() => groupFolders(folders), [folders]);
+  const descendants = useMemo(() => folderAndDescendants(childFolders, folderId), [childFolders, folderId]);
+  const breadcrumb = folderPath(byFolderId, folderId);
+  const globalSearch = searchAllFolders && Boolean(filters.query.trim());
+  const inScope = useCallback((item: PromptLibraryItem) =>
+    folderId === 'all' || globalSearch || (folderId === 'none' ? !item.editor?.folderId
+      : includeSubfolders ? descendants.has(item.editor?.folderId ?? '') : item.editor?.folderId === folderId),
+  [folderId, globalSearch, includeSubfolders, descendants]);
+  const scoped = useMemo(() => all.filter(inScope), [all, inScope]);
+  const visible = useMemo(() => filterItems(scoped, filters), [scoped, filters]);
   const active = all.find(item => item.id === selectedPromptId);
   const change = useCallback((action: (saved?: boolean) => void) => {
     const request = ++navigationRequest.current;
@@ -104,6 +148,7 @@ export default function PromptLibrary({ onViewSource, onFindImages, onOpenCanvas
       setEditing(null);
       setKind('prompt');
       setFolderId('all');
+      setSearchAllFolders(false);
       setFilters(emptyFilters);
       setSelectionMode(false);
       setSelected(new Set());
@@ -187,7 +232,7 @@ export default function PromptLibrary({ onViewSource, onFindImages, onOpenCanvas
     setComposeAppend(undefined); setRequestSave(0); setEditing(null); setEditorKey(key => key + 1); dirty.current = false;
     const state = useSavedPromptStore.getState();
     const item = (kind === 'block' ? state.blocks : state.prompts).find(entry => entry.id === id);
-    const inFolder = folderId === 'all' || (folderId === 'none' ? !item?.editor?.folderId : item?.editor?.folderId === folderId);
+    const inFolder = item && inScope(item);
     const returnsToOtherTab = editing && browseSelection.current.kind !== kind;
     const shown = item && !returnsToOtherTab && inFolder && filterItems([item], filters).length > 0;
     if (returnsToOtherTab) setKind(browseSelection.current.kind);
@@ -216,7 +261,11 @@ export default function PromptLibrary({ onViewSource, onFindImages, onOpenCanvas
       clearDraft(); setEditing(null); dirty.current = false;
       setRemovingFolder(true);
       void run({ action: 'folder-remove', id }).then(result => {
-        if (result.success) { setFolderId('none'); setSelected(new Set()); }
+        if (result.success) {
+          setFolderId(current => current === id ? 'none' : current);
+          setSelected(new Set());
+          setFolderFeedback({ key: 'promptLibrary.folderUpdated' });
+        }
       }).finally(() => setRemovingFolder(false));
     });
   };
@@ -245,23 +294,45 @@ export default function PromptLibrary({ onViewSource, onFindImages, onOpenCanvas
   };
   const resetKind = (next: 'prompt' | 'block') => change(() => { setComposeAppend(undefined); setKind(next); setEditing(null); select(null); setSelected(new Set()); setSelectionMode(false); setFilters(emptyFilters); setShowDuplicates(false); dirty.current = false; });
   const browseFolder = (id: string) => change(() => {
-    setFolderId(id); setSelected(new Set()); setEditing(null); select(null);
+    if (window.innerWidth < 900) setFoldersOpen(false);
+    setFolderId(id); setSearchAllFolders(false); setSelected(new Set()); setEditing(null); select(null);
     if (id === 'all') setFilters(current => current.sort === 'manual' ? { ...current, sort: 'saved' } : current);
     setShowDuplicates(false); dirty.current = false;
   });
-  const movePromptToFolder = (id: string, destination: string) => {
-    const prompt = useSavedPromptStore.getState().prompts.find(item => item.id === id);
-    if (!prompt || (prompt.editor?.folderId || '') === destination || !gate()) return;
+  const moveItemsToFolder = (ids: string[], destination: string) => {
+    const selectedIds = new Set(ids);
+    const moving = all.filter(item => selectedIds.has(item.id) && (item.editor?.folderId || '') !== destination);
+    if (!moving.length || !gate()) return;
+    const idsToMove = moving.map(item => item.id);
+    const movingIds = new Set(idsToMove);
+    const originalFolders = new Set(moving.map(item => item.editor?.folderId || ''));
     change(() => {
-      void run({ action: 'bulk', kind: 'prompt', ids: [id], folderId: destination }).then(result => {
-        if (result.success && id === useSavedPromptStore.getState().selectedPromptId) {
-          setEditing(null);
-          select(null);
-        }
+      void run({ action: 'bulk', kind, ids: idsToMove, folderId: destination }).then(result => {
+        if (!result.success) return;
+        if (movingIds.has(useSavedPromptStore.getState().selectedPromptId ?? '')) select(null);
+        const currentItems = (): PromptLibraryItem[] => {
+          const state = useSavedPromptStore.getState();
+          return kind === 'prompt' ? state.prompts : state.blocks;
+        };
+        const revisions = new Map(currentItems().filter(item => movingIds.has(item.id)).map(item => [item.id, item.revision || 1] as const));
+        const undo = originalFolders.size === 1 ? async () => {
+          const latest = new Map(currentItems().map(item => [item.id, item] as const));
+          const safe = idsToMove.every(id => {
+            const item = latest.get(id);
+            return item && (item.revision || 1) === revisions.get(id) && (item.editor?.folderId || '') === destination;
+          });
+          setFolderFeedback(undefined);
+          if (!safe) { setActionError('promptLibrary.changesFailed'); return; }
+          await run({ action: 'bulk', kind, ids: idsToMove, folderId: [...originalFolders][0], expectedRevisions: Object.fromEntries(revisions) });
+        } : undefined;
+        setFolderFeedback({ key: 'promptLibrary.itemsMoved', undo });
       });
     });
   };
-  const allowManualSort = kind === 'prompt' && folderId !== 'all';
+  const allowManualSort = kind === 'prompt' && folderId !== 'all' && !globalSearch && (!includeSubfolders || descendants.size === 1);
+  useEffect(() => {
+    if (!allowManualSort) setFilters(current => current.sort === 'manual' ? { ...current, sort: 'saved' } : current);
+  }, [allowManualSort]);
   const reorderPrompt = (id: string, anchorId: string, after: boolean) => {
     if (id === anchorId || !gate()) return;
     change(() => { void run({ action: 'prompt-reorder', folderId: folderId === 'none' ? '' : folderId, id, anchorId, after }); });
@@ -286,35 +357,74 @@ export default function PromptLibrary({ onViewSource, onFindImages, onOpenCanvas
       <button className={buttonClass + ' !border-accent/40 !bg-accent/15 !text-gray-100'} onClick={create}><Plus size={15} />{t(kind === 'prompt' ? 'promptLibrary.newPrompt' : 'promptLibrary.newBlock')}</button>
       <div className="relative"><button className="app-top-icon-button" aria-label={t('promptLibrary.libraryTools')} aria-expanded={toolsMenu} onClick={() => setToolsMenu(!toolsMenu)}><MoreHorizontal size={18} /></button>{toolsMenu && <><button tabIndex={-1} className="fixed inset-0 z-20 cursor-default" aria-label={t('promptLibrary.closeLibraryTools')} onClick={() => setToolsMenu(false)} /><div className="absolute right-0 top-11 z-30 w-48 rounded-lg border border-gray-700 bg-gray-900 p-1 shadow-xl"><button className="block w-full rounded p-2 text-left text-xs hover:bg-gray-800 disabled:opacity-40" disabled={kind !== 'prompt' || !visible.length} onClick={() => { setToolsMenu(false); const candidates = visible.length > 1 ? visible.filter(p => p.id !== active?.id) : visible; open(candidates[Math.floor(Math.random() * candidates.length)]); }}>{t('promptLibrary.random')}</button><button className="block w-full rounded p-2 text-left text-xs hover:bg-gray-800" onClick={() => { setToolsMenu(false); setShowTransfer(true); }}>{t('promptLibrary.importExport')}</button></div></>}</div>
     </header>
-    <PromptFolders onRemove={removeFolder} removing={removingFolder} folders={folders} value={folderId}
-      onChange={browseFolder} onMovePrompt={movePromptToFolder}
-      onReorder={(id, anchorId, after) => {
-        if (gate()) void run({ action: 'folder-reorder', id, anchorId, after });
-      }}
-      onMutate={async command => { if (!gate()) return; const result = await run(command); if (!result.success) throw new Error('promptLibrary.folderFailed'); }} />
     {savedFeedback && <div className="flex shrink-0 items-center gap-2 text-xs text-accent">
       <span role="status">{t(savedFeedback.key)}</span>
       {savedFeedback.hiddenItem && <button type="button" className={buttonClass} onClick={() => { if (savedFeedback.hiddenItem) locateSaved(savedFeedback.hiddenItem); }}>{t('promptLibrary.openNamed', { title: itemTitle(savedFeedback.hiddenItem) })}</button>}
     </div>}
     {canvasPrompt && <PromptCardDialog key={canvasPrompt.id} item={canvasPrompt} initialValues={canvasValues} destination onClose={() => setCanvasPrompt(null)} onPrepared={() => { setCanvasPrompt(null); onOpenCanvas?.(); }} />}
+    {folderFeedback && <div className="flex shrink-0 items-center gap-2 text-xs text-accent">
+      <span role="status">{t(folderFeedback.key)}</span>
+      {folderFeedback.undo && <button type="button" className={buttonClass} onClick={folderFeedback.undo}>{t('settings.native.undo')}</button>}
+    </div>}
     {copyStatus && <p role="status" className="text-xs text-accent">{translatePromptMessage(copyStatus, t)}</p>}
     {(error || actionError) && <div role="alert" className="shrink-0 rounded border border-red-500/40 p-2 text-sm text-red-400">{translatePromptMessage(actionError || error || '', t)}<button className={buttonClass + ' ml-2'} onClick={() => void loadLibrary()}>{t('promptLibrary.retry')}</button></div>}
     {selectionMode && <div className="shrink-0 space-y-2 rounded-xl border border-accent/25 bg-accent/5 p-3 text-xs">
       <div className="flex flex-wrap items-center gap-2"><span className="mr-auto font-semibold">{t('promptLibrary.selectedCount', { count: selected.size })}</span><button className={buttonClass} onClick={() => setSelected(new Set(visible.map(p => p.id)))}>{t('promptLibrary.selectFiltered', { count: visible.length })}</button><button className={buttonClass} onClick={() => { setSelected(new Set()); setSelectionMode(false); }}>{t('promptLibrary.clearSelection')}</button></div>
-      {selected.size > 0 && <div className="flex flex-wrap items-end gap-2"><div className="w-56"><PromptTagsInput label={t('promptLibrary.bulkTags')} tags={bulkTags} onChange={setBulkTags} suggestions={all.flatMap(i => i.editor?.tags || [])} /></div><button className={buttonClass} onClick={() => bulk({ addTags: bulkTags })}>{t('promptLibrary.addTags')}</button><button className={buttonClass} onClick={() => bulk({ removeTags: bulkTags })}>{t('promptLibrary.removeTags')}</button><button className={buttonClass} onClick={() => bulk({ favorite: true })}>{t('promptLibrary.favorite')}</button><button className={buttonClass} onClick={() => bulk({ favorite: false })}>{t('promptLibrary.unfavorite')}</button><label>{t('promptLibrary.moveFolder')}<select aria-label={t('promptLibrary.moveSelectedFolder')} value="" className={fieldClass} onChange={event => { if (event.target.value) bulk({ folderId: event.target.value === 'none' ? '' : event.target.value }); }}><option value="">{t('promptLibrary.chooseFolder')}</option><option value="none">{t('promptLibrary.unfiled')}</option>{folders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}</select></label><button className={buttonClass} onClick={() => setShowTransfer(true)}>{t('promptLibrary.exportSelected')}</button>{kind === 'block' && <><input aria-label={t('promptLibrary.bulkCategory')} className={fieldClass + ' !w-32'} placeholder={t('promptLibrary.category')} value={bulkCategory} onChange={e => setBulkCategory(e.target.value)} /><button className={buttonClass} onClick={() => bulk({ category: bulkCategory })}>{t('promptLibrary.setCategory')}</button></>}</div>}
+      {selected.size > 0 && <div className="flex flex-wrap items-end gap-2"><div className="w-56"><PromptTagsInput label={t('promptLibrary.bulkTags')} tags={bulkTags} onChange={setBulkTags} suggestions={all.flatMap(i => i.editor?.tags || [])} /></div><button className={buttonClass} onClick={() => bulk({ addTags: bulkTags })}>{t('promptLibrary.addTags')}</button><button className={buttonClass} onClick={() => bulk({ removeTags: bulkTags })}>{t('promptLibrary.removeTags')}</button><button className={buttonClass} onClick={() => bulk({ favorite: true })}>{t('promptLibrary.favorite')}</button><button className={buttonClass} onClick={() => bulk({ favorite: false })}>{t('promptLibrary.unfavorite')}</button><PromptFolderPicker folders={folders} label={t('promptLibrary.moveSelectedFolder')} placeholder={t('promptLibrary.chooseFolder')} value="none" onChange={value => moveItemsToFolder([...selected], value)} /><button className={buttonClass} onClick={() => setShowTransfer(true)}>{t('promptLibrary.exportSelected')}</button>{kind === 'block' && <><input aria-label={t('promptLibrary.bulkCategory')} className={fieldClass + ' !w-32'} placeholder={t('promptLibrary.category')} value={bulkCategory} onChange={e => setBulkCategory(e.target.value)} /><button className={buttonClass} onClick={() => bulk({ category: bulkCategory })}>{t('promptLibrary.setCategory')}</button></>}</div>}
     </div>}
     <div className="relative flex min-h-0 min-w-0 flex-1 gap-3">
-      {showFilters && <div className="absolute inset-y-0 left-0 z-10 w-60 bg-gray-950 lg:static lg:shrink-0"><PromptLibraryFiltersPanel all={all} kind={kind} filters={filters} onChange={setBrowseFilters} onClose={() => setShowFilters(false)} /></div>}
+      {foldersOpen && <div className="absolute inset-y-0 left-0 z-20 flex min-h-0 max-w-[85%] shrink-0 border-r border-gray-700 bg-gray-950 min-[900px]:static"
+        style={{ width: sidebarWidth }}>
+        <div className="min-w-0 flex-1 space-y-3 overflow-y-auto pr-2">
+          <div className="flex flex-wrap items-center gap-1">
+            <button type="button" className={buttonClass} onClick={() => setFoldersOpen(false)}>{t('promptLibrary.hideFolders')}</button>
+            <button type="button" className={buttonClass} onClick={() => {
+              browseFolder('all');
+              setFilters({ ...emptyFilters, sort: 'saved', descending: true });
+            }}>{t('promptLibrary.recent')}</button>
+            {!showFilters && <button type="button" className={buttonClass} aria-pressed={filters.favorite}
+              onClick={() => setBrowseFilters({ ...filters, favorite: !filters.favorite })}>{t('promptLibrary.favorites')}</button>}
+          </div>
+          <PromptFolders folders={folders} items={all} totalItems={[...prompts, ...blocks]} value={folderId} onChange={browseFolder} removing={removingFolder} onRemove={removeFolder}
+            onMovePrompt={(id, destination) => moveItemsToFolder(selected.has(id) ? [...selected] : [id], destination)}
+            onReorder={(id, anchorId, after) => { if (gate()) void run({ action: 'folder-reorder', id, anchorId, after }); }}
+            onMutate={async command => {
+              if (!gate()) return;
+              const id = await mutate(command);
+              setFolderFeedback({ key: 'promptLibrary.folderUpdated' });
+              return id;
+            }} />
+          {showFilters && <PromptLibraryFiltersPanel all={all} kind={kind} filters={filters} onChange={setBrowseFilters} onClose={() => setShowFilters(false)} />}
+        </div>
+        <div role="separator" aria-orientation="vertical" tabIndex={0} aria-label={t('promptLibrary.resizeFolders')} aria-valuenow={sidebarWidth} aria-valuemin={180} aria-valuemax={360}
+          className="hidden w-2 shrink-0 cursor-col-resize touch-none hover:bg-accent/25 focus-visible:bg-accent/25 min-[900px]:block"
+          onPointerDown={event => { resizeStart.current = { x: event.clientX, width: sidebarWidth }; event.currentTarget.setPointerCapture(event.pointerId); }}
+          onPointerMove={event => { const start = resizeStart.current; if (start) setSidebarWidth(Math.max(180, Math.min(360, start.width + event.clientX - start.x))); }}
+          onLostPointerCapture={() => { resizeStart.current = undefined; }}
+          onKeyDown={event => {
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+            event.preventDefault();
+            setSidebarWidth(width => Math.max(180, Math.min(360, width + (event.key === 'ArrowRight' ? 16 : -16))));
+          }} />
+      </div>}
       <div className={`min-h-0 min-w-0 flex-1 ${active ? 'hidden lg:block' : ''}`}>
-        {isLoading && !all.length ? <p>{t('promptLibrary.loadingSaved')}</p> : <PromptLibraryBrowser grid={grid} onGridChange={setGrid} scrollOffset={scrollOffset.current} onScrollOffset={offset => { scrollOffset.current = offset; }}
-          onEdit={item => change(() => { void editLatest(item.id, 'text' in item ? 'block' : 'prompt'); })} reveal={reveal} organizePrompts={kind === 'prompt'} allowManualSort={allowManualSort}
+        {isLoading && !all.length ? <p>{t('promptLibrary.loadingSaved')}</p> : <PromptLibraryBrowser searchKind={kind} onNewItem={create} emptyFolder={folderId !== 'all' && !globalSearch && !scoped.length} folderControls={<>
+          {!foldersOpen && <button type="button" className={buttonClass} onClick={() => setFoldersOpen(true)}>{t('promptLibrary.folders')}</button>}
+          {breadcrumb.length > 0 && <nav aria-label={t('promptLibrary.browseFolder')} className="flex min-w-0 flex-1 flex-wrap items-center gap-1 text-xs">
+            <button type="button" className="text-accent" aria-label={t('promptLibrary.browseFolder') + ' ' + t('promptLibrary.allFolders')} onClick={() => browseFolder('all')}>{t('promptLibrary.allFolders')}</button>
+            {breadcrumb.map(folder => <React.Fragment key={folder.id}><span aria-hidden="true">/</span>{folder.id === folderId ? <span aria-current="location" className="truncate">{folder.name}</span> : <button type="button" className="text-accent" aria-label={t('promptLibrary.browseFolder') + ' ' + folder.name} onClick={() => browseFolder(folder.id)}>{folder.name}</button>}</React.Fragment>)}
+          </nav>}
+          {breadcrumb.length > 0 && <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={includeSubfolders} onChange={event => setIncludeSubfolders(event.target.checked)} />{t('modelLibrary.includeSubfolders')}</label>}
+          {folderId !== 'all' && filters.query.trim() && <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={searchAllFolders} onChange={event => setSearchAllFolders(event.target.checked)} />{t('promptLibrary.searchAllFolders')}</label>}
+        </>} grid={grid} onGridChange={setGrid} scrollOffset={scrollOffset.current} onScrollOffset={offset => { scrollOffset.current = offset; }}
+          onEdit={item => change(() => { void editLatest(item.id, 'text' in item ? 'block' : 'prompt'); })} reveal={reveal} organizePrompts={canUseAdvancedPromptLibrary} allowManualSort={allowManualSort}
           onReorder={allowManualSort && filters.sort === 'manual' ? reorderPrompt : undefined} onAddToCanvas={item => change(() => { const latest = useSavedPromptStore.getState().prompts.find(prompt => prompt.id === item.id); if (!latest) { setActionError('promptLibrary.promptMissing'); return; } setCanvasValues({}); setCanvasPrompt(latest); })} onAddToCompose={addToCompose} all={all} visible={visible} filters={filters} onFilters={setBrowseFilters} selected={selected} selectionMode={selectionMode} onSelectionMode={() => { setSelectionMode(!selectionMode); setSelected(new Set()); }} activeId={active?.id} contextNodeActions={false} onFindImages={onFindImages ? findImages : undefined} onCopyItem={item => void copyItem(item)} onContextAction={(item, action) => {
           if (action === 'edit') change(() => { void editLatest(item.id, 'text' in item ? 'block' : 'prompt'); });
           else if (action === 'duplicate') change(() => { void run({ action: 'duplicate', kind, id: item.id }).then(result => { if (result.success) { setEditing(null); select(result.id || null); setShowDuplicates(false); dirty.current = false; } }); });
           else if (action === 'remove' && window.confirm(t('promptLibrary.deleteConfirm'))) void run({ action: 'remove', kind, id: item.id }).then(result => { if (result.success && selectedPromptId === item.id) select(null); });
-        }} onOpen={open} onSelect={selectId} onFavorite={favorite} showFilters={showFilters} onToggleFilters={() => setShowFilters(!showFilters)} />}
+        }} onOpen={open} onSelect={selectId} onFavorite={favorite} showFilters={showFilters} onToggleFilters={() => { setFoldersOpen(true); setShowFilters(!foldersOpen || !showFilters); }} />}
       </div>
-      {active && <div aria-label={t('promptLibrary.selectedItem')} className="flex min-h-0 w-full min-w-0 flex-col gap-2 lg:w-[42%] lg:min-w-[340px] lg:max-w-xl"><label className="text-xs">{t('promptLibrary.folder')}<select aria-label={t('promptLibrary.moveItemFolder')} className={fieldClass} value={active.editor?.folderId || ''} onChange={event => { const value = event.target.value; if (gate()) change(() => { void run({ action: 'bulk', kind, ids: [active.id], folderId: value }); }); }}><option value="">{t('promptLibrary.unfiled')}</option>{folders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}</select></label><PromptDetails key={active.id} item={active} onAddToCanvas={(item, values) => change(() => { setCanvasValues(values); setCanvasPrompt(item); })} onPendingSave={operation => trackPendingSave(active.id, operation)} onSuggestionDraftChange={(name, dirty) => trackSuggestionDraft(active.id, name, dirty)} onEdit={startEdit} onClose={() => change(() => { select(null); setShowDuplicates(false); })} onFavorite={favorite} onDuplicate={duplicate} onRemove={remove} onDuplicates={() => setShowDuplicates(!showDuplicates)} onFindImages={onFindImages} onViewSource={onViewSource} />{showDuplicates && <PromptDuplicatesPanel item={active} items={all} onOpen={open} />}</div>}
+      {active && <div aria-label={t('promptLibrary.selectedItem')} className="flex min-h-0 w-full min-w-0 flex-col gap-2 lg:w-[42%] lg:min-w-[340px] lg:max-w-xl"><PromptFolderPicker folders={folders} label={t('promptLibrary.moveItemFolder')} value={active.editor?.folderId || ''} onChange={value => moveItemsToFolder([active.id], value)} /><PromptDetails key={active.id} item={active} onAddToCanvas={(item, values) => change(() => { setCanvasValues(values); setCanvasPrompt(item); })} onPendingSave={operation => trackPendingSave(active.id, operation)} onSuggestionDraftChange={(name, dirty) => trackSuggestionDraft(active.id, name, dirty)} onEdit={startEdit} onClose={() => change(() => { select(null); setShowDuplicates(false); })} onFavorite={favorite} onDuplicate={duplicate} onRemove={remove} onDuplicates={() => setShowDuplicates(!showDuplicates)} onFindImages={onFindImages} onViewSource={onViewSource} />{showDuplicates && <PromptDuplicatesPanel item={active} items={all} onOpen={open} />}</div>}
     </div>
     </>}
     {pending && <UnsavedDialog saving={requestSave > 0} onSave={() => { saveIntent.current = pending; setRequestSave(n => n + 1); }} onDiscard={() => { const action = pending; setPending(null); saveIntent.current = null; clearDraft(); dirty.current = false; action(); }} onCancel={() => { setPending(null); saveIntent.current = null; }} />}
