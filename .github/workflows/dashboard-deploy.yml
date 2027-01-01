@@ -1,0 +1,40 @@
+name: Deploy dashboard
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dashboard-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: dashboard-production
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      DASHBOARD_HOST: ${{ vars.DASHBOARD_HOST }}
+      DASHBOARD_ZONE: ${{ vars.DASHBOARD_ZONE }}
+      ACCESS_ISSUER: ${{ vars.ACCESS_ISSUER }}
+      ACCESS_AUDIENCE: ${{ vars.ACCESS_AUDIENCE }}
+      ACCESS_EMAIL: ${{ secrets.ACCESS_EMAIL }}
+      SURVEY_D1_ID: ${{ vars.SURVEY_D1_ID }}
+      ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: node --test packages/dashboard/tests/*.test.mjs
+      - run: npx --no-install vite build packages/dashboard
+      - run: node packages/dashboard/prepare-deploy.mjs
+      - run: npx --yes wrangler@4.28.1 deploy --config packages/dashboard/wrangler.deploy.json
+
+

@@ -1,0 +1,36 @@
+* { box-sizing: border-box; }
+:root { color-scheme: dark; font: 15px/1.5 system-ui, sans-serif; color: #e8edf7; background: #10131b; }
+body { margin: 0; }
+.top { border-bottom: 1px solid #2c3343; background: #171c27; }
+.brand, main { max-width: 1320px; margin: auto; padding: 20px clamp(16px, 4vw, 52px); }
+.brand { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-weight: 750; }
+.mark { padding: 4px 8px; border-radius: 8px; background: #a795ff; color: #18122c; font-size: 13px; }
+.section-name, p, summary span, dt, .pagination span { color: #aeb9ce; }
+.section-name { font-weight: 500; }
+h1 { font-size: clamp(28px, 5vw, 42px); letter-spacing: -.035em; margin: 12px 0 0; }
+h2 { font-size: 17px; margin: 0; }
+p { margin-top: 5px; }
+.filters { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; padding: 18px; background: #191e2a; border-radius: 12px; border: 1px solid #30394c; }
+label { display: grid; gap: 4px; font-size: 13px; color: #bcc6d9; }
+.search span { display: flex; gap: 6px; }
+select, input, button { font: inherit; color: inherit; background: #222938; border: 1px solid #3b465d; padding: 7px 10px; border-radius: 7px; min-width: 0; }
+button { cursor: pointer; }
+button:hover, button[aria-pressed="true"] { border-color: #a795ff; background: #342a52; }
+button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid #baabff; outline-offset: 2px; }
+button:disabled { opacity: .45; cursor: default; }
+.tabs, .pagination { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 18px 0; }
+.question-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); gap: 14px; }
+.card { padding: 18px; background: #191e2a; border: 1px solid #30394c; border-radius: 12px; overflow-wrap: anywhere; min-width: 0; }
+.card p { font-size: 13px; }
+.answer-bar { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; text-align: left; width: 100%; margin-top: 7px; background: transparent; border-color: transparent; font-size: 13px; }
+meter { width: 100%; grid-column: 1 / -1; height: 8px; accent-color: #a795ff; }
+meter::-webkit-meter-bar { background: #353d50; border: 0; }
+meter::-webkit-meter-optimum-value { background: #a795ff; }
+.responses { display: grid; gap: 10px; }
+summary { cursor: pointer; }
+summary span { margin-left: 10px; font-size: 13px; }
+dl { display: grid; gap: 12px; }
+dd { margin: 0; white-space: pre-wrap; }
+.detail, blockquote { border-left: 2px solid #a795ff; margin: 8px 0; padding-left: 12px; white-space: pre-wrap; }
+.notice { padding: 15px; background: #222938; border-radius: 8px; }
+
