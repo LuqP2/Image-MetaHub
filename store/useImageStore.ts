@@ -13,6 +13,7 @@ import { queueBoardReferenceRemaps } from '../services/boards/referenceSync';
 import { IndexedImage, Directory, ThumbnailStatus, ImageAnnotations, TagInfo, ImageCluster, TFIDFModel, IndexedImageTransferProgress, InclusionFilterMode, ImageRating, SmartCollection, AutomationRule, type AdvancedFilters, type FilterOptions, type SelectedFiltersUpdate, type TagMatchMode, type ImageScope, type ExploreDimension, type SortOrder, type SemanticSearchResult, type UserDataSemanticPatch } from '../types';
 import { resolveScopeImageIds, filterImagesByScope, getScopeToastMessage } from '../utils/imageScope';
 import { loadSelectedFolders, saveSelectedFolders, loadExcludedFolders, saveExcludedFolders } from '../services/folderSelectionStorage';
+import { normalizeLibraryFolderPath, isLibraryFolderWithin } from '../utils/libraryFolderExclusion';
 import {
   ensureManualTagExists,
   renameManualTag,
@@ -1832,9 +1833,7 @@ export const useImageStore = create<ImageState>((set, get) => {
             if (hasExcludedFolders) {
                 for (let i = 0; i < normalizedExcludedFolders.length; i++) {
                     const normalizedExcluded = normalizedExcludedFolders[i];
-                    if (folderPath === normalizedExcluded ||
-                        folderPath.startsWith(normalizedExcluded + '/') ||
-                        folderPath.startsWith(normalizedExcluded + '\\')) {
+                    if (isLibraryFolderWithin(folderPath, normalizedExcluded)) {
                         return false;
                     }
                 }
@@ -2697,7 +2696,7 @@ export const useImageStore = create<ImageState>((set, get) => {
                     const newState = {
                         ...state,
                         selectedFolders: new Set(selectedPaths),
-                        excludedFolders: new Set(excludedPaths),
+                        excludedFolders: new Set(excludedPaths.map(normalizeLibraryFolderPath)),
                         isFolderSelectionLoaded: true
                     };
                     
@@ -2709,18 +2708,10 @@ export const useImageStore = create<ImageState>((set, get) => {
         addExcludedFolder: (path: string) => {
             set(state => {
                 const newExcluded = new Set(state.excludedFolders);
-                newExcluded.add(path);
-                
-                // If the folder was selected, deselect it
-                const newSelected = new Set(state.selectedFolders);
-                if (newSelected.has(path)) {
-                    newSelected.delete(path);
-                }
-
+                newExcluded.add(normalizeLibraryFolderPath(path));
                 saveExcludedFolders(Array.from(newExcluded));
-                saveSelectedFolders(Array.from(newSelected));
 
-                const newState = { ...state, excludedFolders: newExcluded, selectedFolders: newSelected };
+                const newState = { ...state, excludedFolders: newExcluded };
                 return { ...newState, ...filterAndSort(newState) };
             });
         },
@@ -2728,7 +2719,7 @@ export const useImageStore = create<ImageState>((set, get) => {
         removeExcludedFolder: (path: string) => {
             set(state => {
                 const newExcluded = new Set(state.excludedFolders);
-                newExcluded.delete(path);
+                newExcluded.delete(normalizeLibraryFolderPath(path));
                 saveExcludedFolders(Array.from(newExcluded));
                 
                 const newState = { ...state, excludedFolders: newExcluded };

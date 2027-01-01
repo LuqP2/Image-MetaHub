@@ -7245,7 +7245,31 @@ function setupFileOperationHandlers() {
     }
   });
 
-  ipcMain.handle('list-subfolders', async (event, folderPath) => {
+  async function isListedSubfolder(entry, entryPath) {
+    if (entry.isDirectory()) return true;
+    if (!entry.isSymbolicLink()) return false;
+    try {
+      return (await fs.stat(entryPath)).isDirectory();
+    } catch (error) {
+      console.warn('Skipping inaccessible symlink while listing subfolders:', entryPath, error.message);
+      return false;
+    }
+  }
+
+  async function hasListedSubfolders(folderPath) {
+    try {
+      const directory = await fs.opendir(folderPath);
+      // The async iterator closes the directory on completion or early return.
+      for await (const entry of directory) {
+        if (await isListedSubfolder(entry, path.join(folderPath, entry.name))) return true;
+      }
+      return false;
+    } catch {
+      return null;
+    }
+  }
+
+  ipcMain.handle('list-subfolders', async (event, folderPath, options) => {
     try {
       if (!isPathAllowed(folderPath)) {
         console.error('SECURITY VIOLATION: Attempted to list subfolders outside of allowed directories.');
@@ -7273,32 +7297,17 @@ function setupFileOperationHandlers() {
 
       for (const entry of entries) {
         const entryPath = path.join(normalizedPath, entry.name);
-        let isDirectory = entry.isDirectory();
-        let realPath = entryPath;
+        if (!(await isListedSubfolder(entry, entryPath))) continue;
+        const realPath = await fs.realpath(entryPath).catch(() => entryPath);
+        subfolders.push({ name: entry.name, path: entryPath, realPath });
+      }
 
-        if (!isDirectory && entry.isSymbolicLink()) {
-          try {
-            const stats = await fs.stat(entryPath);
-            isDirectory = stats.isDirectory();
-            realPath = await fs.realpath(entryPath);
-          } catch (error) {
-            console.warn('Skipping inaccessible symlink while listing subfolders:', entryPath, error.message);
-          }
-        } else if (isDirectory) {
-          try {
-            realPath = await fs.realpath(entryPath);
-          } catch {
-            realPath = entryPath;
-          }
-        }
-
-        if (isDirectory) {
-          subfolders.push({
-            name: entry.name,
-            path: entryPath,
-            realPath
-          });
-        }
+      if (options?.includeChildPresence === true) {
+        await mapWithConcurrency(subfolders, 8, async (subfolder) => {
+          subfolder.hasSubfolders = isPathAllowed(subfolder.path)
+            ? await hasListedSubfolders(subfolder.path)
+            : null;
+        });
       }
 
       console.log(`✅ Found ${subfolders.length} subfolders in ${normalizedPath}`);
