@@ -35,3 +35,27 @@ test('survey uses valid answers, conditional eligibility and separate versions',
   db.close();
 });
 
+test('Access gate verifies the signature and rejects tokens with altered claims', async context => {
+  const issuer = 'https://synthetic.cloudflareaccess.com';
+  const audience = 'synthetic-dashboard';
+  const email = 'tester@example.com';
+  const algorithm = { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048,
+    publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' };
+  const { publicKey, privateKey } = await crypto.subtle.generateKey(algorithm, true, ['sign', 'verify']);
+  const jwk = await crypto.subtle.exportKey('jwk', publicKey);
+  context.mock.method(globalThis, 'fetch', async () => Response.json({ keys: [{ ...jwk, kid: 'synthetic' }] }));
+  const encode = object => Buffer.from(JSON.stringify(object)).toString('base64url');
+  const header = encode({ alg: 'RS256', kid: 'synthetic' });
+  const claims = { iss: issuer, aud: [audience], email, exp: Date.now() / 1000 + 60 };
+  const payload = encode(claims);
+  const signature = Buffer.from(await crypto.subtle.sign(algorithm.name, privateKey,
+    new TextEncoder().encode(header + '.' + payload))).toString('base64url');
+  const env = { ACCESS_ISSUER: issuer, ACCESS_AUDIENCE: audience, ACCESS_EMAIL: email,
+    ASSETS: { fetch: async () => new Response('synthetic page') } };
+  const request = value => new Request('https://dashboard.example.com', {
+    headers: { 'Cf-Access-Jwt-Assertion': [header, value, signature].join('.') },
+  });
+  assert.equal((await worker.fetch(request(payload), env)).status, 200);
+  assert.equal((await worker.fetch(request(encode({ ...claims, exp: claims.exp + 5 })), env)).status, 403);
+  assert.equal((await worker.fetch(request(payload), { ...env, ACCESS_EMAIL: 'other@example.com' })).status, 403);
+});

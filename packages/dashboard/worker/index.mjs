@@ -1,5 +1,6 @@
 import { authorized } from './access.mjs';
 import { querySurvey } from './survey.mjs';
+import { overviewPeriod, queryOverview } from './overview.mjs';
 
 function privateResponse(response) {
   const result = new Response(response.body, response);
@@ -23,6 +24,11 @@ export default {
       } catch {
         return privateResponse(Response.json({ error: 'Formulário indisponível.' }, { status: 503 }));
       }
+    }
+    if (url.pathname === '/api/overview' && request.method === 'GET') {
+      const period = overviewPeriod(url.searchParams);
+      if (!period) return privateResponse(Response.json({ error: 'Período inválido.' }, { status: 400 }));
+      return privateResponse(Response.json(await queryOverview(env, period)));
     }
     if (url.pathname.startsWith('/api/')) return privateResponse(new Response(null, { status: 404 }));
     return privateResponse(await env.ASSETS.fetch(request));

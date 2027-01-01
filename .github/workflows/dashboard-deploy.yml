@@ -24,6 +24,7 @@ jobs:
       ACCESS_AUDIENCE: ${{ vars.ACCESS_AUDIENCE }}
       ACCESS_EMAIL: ${{ secrets.ACCESS_EMAIL }}
       SURVEY_D1_ID: ${{ vars.SURVEY_D1_ID }}
+      LICENSE_D1_ID: ${{ vars.LICENSE_D1_ID }}
       ELECTRON_SKIP_BINARY_DOWNLOAD: 1
     steps:
       - uses: actions/checkout@v4
@@ -36,5 +37,3 @@ jobs:
       - run: npx --no-install vite build packages/dashboard
       - run: node packages/dashboard/prepare-deploy.mjs
       - run: npx --yes wrangler@4.28.1 deploy --config packages/dashboard/wrangler.deploy.json
-
-

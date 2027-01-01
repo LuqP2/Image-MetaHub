@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import messages from '../../../i18n/pt-BR.json';
 import { surveyOptionGroup } from '../../../utils/surveyContract.mjs';
 import './style.css';
+import { Overview } from './overview';
 
 const dictionary = messages as Record<string, string>;
 const monthDay = (day: string) => new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(day));
@@ -23,9 +24,9 @@ type Survey = {
     answers: Record<string, string | string[] | null>; details: Record<string, string>; comment: string }[];
 };
 
-function SurveyPanel() {
+function SurveyPanel({ initialFilters }: { initialFilters: Record<string, string> }) {
   const [version, setVersion] = useState('2');
-  const [filters, setFilters] = useState<Record<string, string>>({});
+  const [filters, setFilters] = useState<Record<string, string>>(initialFilters);
   const [data, setData] = useState<Survey>();
   const [error, setError] = useState('');
   const [offset, setOffset] = useState(0);
@@ -77,6 +78,14 @@ function SurveyPanel() {
     {!data && !error && <p role="status" className="notice">Carregando…</p>}
     {data?.total === 0 && <p className="notice">Nenhuma resposta neste recorte.</p>}
     {data && view === 'questions' && <>
+      {data.stats.filter(item => ['purchase_barrier', 'purchase_motive', 'purchase_reason', 'discovery'].includes(item.id) && item.options.length > 0).map(item => {
+        const [option, matches] = item.options[0];
+        return <button key={item.id} className="survey-insight" onClick={() => {
+          setFilters(current => ({ ...current, question: item.id, option }));
+          setOffset(0);
+          setView('responses');
+        }}>{optionTitle(item.id, option, version)} · {matches} de {item.answered} respostas à pergunta “{questionTitle(item.id)}”{data.sample < data.total ? ' na amostra' : ''}</button>;
+      })}
       {data.sample < data.total && <p className="notice">Os gráficos mostram as {data.sample.toLocaleString('pt-BR')} respostas mais recentes deste recorte.</p>}
       <div className="question-grid">{data.stats.map(item => <article className="card" key={item.id}>
         <h2>{questionTitle(item.id)}</h2>
@@ -108,8 +117,16 @@ function SurveyPanel() {
 }
 
 function App() {
-  return <><header className="top"><div className="brand"><span className="mark">IM</span> Image MetaHub <span className="section-name">Análises</span></div></header>
-    <main><SurveyPanel /></main></>;
+  const [page, setPage] = useState('overview');
+  const [surveyRange, setSurveyRange] = useState<Record<string, string>>({});
+  return <><header className="top"><div className="brand"><span className="mark">IM</span> Image MetaHub
+    <nav className="nav" aria-label="Análises">
+      <button aria-pressed={page === 'overview'} onClick={() => setPage('overview')}>Visão geral</button>
+      <button aria-pressed={page === 'survey'} onClick={() => setPage('survey')}>Formulário</button>
+    </nav>
+  </div></header><main>
+    {page === 'overview' ? <Overview openSurvey={range => { setSurveyRange(range); setPage('survey'); }} /> : <SurveyPanel initialFilters={surveyRange} />}
+  </main></>;
 }
 
 createRoot(document.getElementById('root')!).render(<App />);

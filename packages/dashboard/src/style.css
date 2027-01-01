@@ -34,3 +34,15 @@ dd { margin: 0; white-space: pre-wrap; }
 .detail, blockquote { border-left: 2px solid #a795ff; margin: 8px 0; padding-left: 12px; white-space: pre-wrap; }
 .notice { padding: 15px; background: #222938; border-radius: 8px; }
 
+.nav { display: flex; gap: 6px; margin-left: auto; font-weight: 500; }
+.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 12px; margin: 18px 0; }
+.metric strong { font-size: 32px; font-variant-numeric: tabular-nums; }
+.metric p { margin-bottom: 0; }
+.chart { display: flex; height: 125px; gap: 4px; margin-top: 12px; }
+.chart meter { writing-mode: vertical-lr; direction: rtl; flex: 1 1 0; min-width: 0; height: 100%; }
+.chart-range { display: flex; justify-content: space-between; color: #aeb9ce; font-size: 12px; margin: 5px 0 10px; }
+table { border-collapse: collapse; width: 100%; }
+th, td { padding: 5px 0; border-bottom: 1px solid #30394c; }
+th { font-weight: 500; text-align: left; }
+td { text-align: right; font-variant-numeric: tabular-nums; }
+.survey-insight { text-align: left; margin: 0 6px 10px 0; }
