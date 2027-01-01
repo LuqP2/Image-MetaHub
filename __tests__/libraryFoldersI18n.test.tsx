@@ -15,6 +15,8 @@ vi.mock('../components/ImageGrid', () => ({
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
+  window.localStorage.clear();
   useSettingsStore.getState().resetState();
 });
 
@@ -48,4 +50,40 @@ it('preserves the selected root path and localizes the warning and clipboard cou
   expect(warning).toContain('\n• Levar horas ou dias');
   expect(formatMessage('pt-BR', 'libraryFolders.pasteImages', { count: 1 })).toBe('Colar 1 imagem');
   expect(formatMessage('pt-BR', 'libraryFolders.pasteImages', { count: 2 })).toBe('Colar 2 imagens');
+});
+
+it('renders and restores a leaf without a chevron while retaining expandable branches', async () => {
+  const directory = { id: 'root', name: 'Images', path: 'D:/Images' } as Directory;
+  const listSubfolders = vi.fn().mockResolvedValue({ success: true, subfolders: [
+    { name: 'Leaf', path: 'D:/Images/Leaf', hasSubfolders: false },
+    { name: 'Branch', path: 'D:/Images/Branch', hasSubfolders: true },
+  ] });
+  vi.stubGlobal('electronAPI', { listSubfolders });
+  window.localStorage.setItem('image-metahub-expanded-library-folders', JSON.stringify(['root::.', 'root::Leaf']));
+  const onToggleFolderSelection = vi.fn();
+  render(<DirectoryList directories={[directory]} onRemoveDirectory={vi.fn()} onUpdateDirectory={vi.fn()}
+    onToggleFolderSelection={onToggleFolderSelection} selectedFolders={new Set(['D:/Images/Leaf'])} scanSubfolders />);
+
+  const leaf = await screen.findByText('Leaf');
+  expect(leaf.parentElement?.querySelector('button[aria-expanded]')).toBeNull();
+  expect(screen.getByText('Branch').parentElement?.querySelector('button[aria-expanded="false"]')).not.toBeNull();
+  fireEvent.click(leaf);
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: 'ArrowRight' });
+  expect(listSubfolders).toHaveBeenCalledExactlyOnceWith('D:/Images', { includeChildPresence: true });
+});
+
+it('reveals the excluded ancestor and provides Include Folder on its row', async () => {
+  const directory = { id: 'root', name: 'Images', path: 'D:/Images' } as Directory;
+  const onIncludeFolder = vi.fn();
+  const onToggleFolderSelection = vi.fn();
+  render(<DirectoryList directories={[directory]} onRemoveDirectory={vi.fn()} onUpdateDirectory={vi.fn()}
+    excludedFolders={new Set(['D:/Images'])} folderToReveal={{ path: 'D:/Images' }}
+    onToggleFolderSelection={onToggleFolderSelection} onIncludeFolder={onIncludeFolder} />);
+
+  const name = screen.getByRole('button', { name: 'Images' });
+  expect(name.classList.contains('line-through')).toBe(true);
+  expect(onToggleFolderSelection).toHaveBeenCalledExactlyOnceWith('D:/Images', false);
+  expect(document.activeElement?.contains(name)).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Include folder' }));
+  expect(onIncludeFolder).toHaveBeenCalledExactlyOnceWith('D:/Images');
 });

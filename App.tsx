@@ -6,6 +6,7 @@ import React, { startTransition, useState, useEffect, useLayoutEffect, useCallba
 import { flushSync } from 'react-dom';
 import { isSqliteLibraryMigrating, subscribeToSqliteLibraryMigration } from './services/sqliteLibraryUserData';
 import { useImageStore } from './store/useImageStore';
+import { getExcludedFolderAncestor, normalizeLibraryFolderPath } from './utils/libraryFolderExclusion';
 import { useSettingsStore } from './store/useSettingsStore';
 import { resolveTheme } from './src/theme/themeRegistry';
 import { useSemanticStore } from './store/useSemanticStore';
@@ -30,7 +31,7 @@ import { flushReferenceRemaps, useBoardReferenceSync } from './services/boards/r
 
 const CanvasWorkspace = React.lazy(() => import('./components/CanvasWorkspace'));
 const AddToBoardDialog = React.lazy(() => import('./components/boards/AddToBoardDialog'));
-import { Image as ImageIcon, X, Search } from 'lucide-react';
+import { EyeOff, Image as ImageIcon, X, Search } from 'lucide-react';
 
 import FolderSelector from './components/FolderSelector';
 import ImageGrid from './components/ImageGrid';
@@ -508,6 +509,8 @@ export default function App() {
   const [settingsSection, setSettingsSection] = useState<SettingsFocusSection>(null);
   const [showGeneratorSetupNotice, setShowGeneratorSetupNotice] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [folderToReveal, setFolderToReveal] = useState<{ path: string } | null>(null);
+  const clearFolderReveal = useCallback(() => setFolderToReveal(null), []);
   const [viewportWidth, setViewportWidth] = useState(() => {
     if (typeof window === 'undefined') {
       return 1440;
@@ -4148,6 +4151,24 @@ export default function App() {
     setSuccess(`Added ${targetImageIds.length} image${targetImageIds.length === 1 ? '' : 's'} to "${collection.name}".`);
   }, [addImagesToCollection, displayImages, setSuccess]);
 
+  const excludedSelection = useMemo(() => {
+    if (!selectedFolders.size || !excludedFolders.size) return null;
+    const blockers = new Set<string>();
+    let inherited = false;
+    for (const path of selectedFolders) {
+      const folder = normalizeLibraryFolderPath(path);
+      const ancestor = getExcludedFolderAncestor(folder, excludedFolders);
+      if (ancestor === undefined && !excludedFolders.has(folder)) return null;
+      inherited ||= ancestor !== undefined;
+      blockers.add(ancestor ?? folder);
+    }
+    const blocker = blockers.size === 1 ? [...blockers][0] : undefined;
+    return { blocker, inherited, multiple: selectedFolders.size > 1 };
+  }, [excludedFolders, selectedFolders]);
+  const excludedFolderName = excludedSelection?.blocker !== undefined
+    ? excludedSelection.blocker.split('/').pop() || '/'
+    : undefined;
+  const shouldShowExcludedSelection = !relatedImages && excludedSelection && displayImages.length === 0;
   const shouldShowLibraryPlaceholder =
     !relatedImages && libraryView === 'library' &&
     safeFilteredImages.length === 0 &&
@@ -4288,6 +4309,8 @@ export default function App() {
             refreshingDirectories={refreshingDirectories}
             directoryProgress={directoryProgress}
             onToggleFolderSelection={toggleFolderSelection}
+            folderToReveal={folderToReveal}
+            onFolderRevealHandled={clearFolderReveal}
             onClearFolderSelection={clearFolderSelection}
             isFolderSelected={isFolderSelected}
             selectedFolders={selectedFolders}
@@ -4687,7 +4710,41 @@ export default function App() {
                 {!relatedImages && libraryView === 'models' ? (
                   canUseModelManager && <ModelsWorkspace />
                 ) : relatedImages || libraryView === 'library' ? (
-                  shouldShowLibraryPlaceholder ? (
+                  shouldShowExcludedSelection ? (
+                    <div className="flex h-full flex-col items-center justify-center p-8 text-center">
+                      <div className="mb-4 rounded-full bg-gray-800 p-6 text-gray-500">
+                        <EyeOff size={48} strokeWidth={1.5} />
+                      </div>
+                      <h3 className="text-xl font-semibold text-gray-200">
+                        {excludedSelection.multiple ? t('libraryFolders.excludedFoldersEmpty') : t('libraryFolders.excludedFolderEmpty')}
+                      </h3>
+                      {excludedSelection.inherited && excludedFolderName && (
+                        <p className="mt-2 max-w-sm text-sm text-gray-400">
+                          {t('libraryFolders.excludedByFolder', { folder: excludedFolderName })}
+                        </p>
+                      )}
+                      {excludedSelection.blocker !== undefined && (
+                        <button
+                          type="button"
+                          className="mt-6 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-500 hover:text-gray-950 focus:outline-none focus:ring-4 focus:ring-blue-800"
+                          onClick={() => {
+                            const path = excludedSelection.blocker;
+                            if (path === undefined) return;
+                            if (excludedSelection.inherited) {
+                              setIsSidebarCollapsed(false);
+                              setFolderToReveal({ path });
+                            } else {
+                              removeExcludedFolder(path);
+                            }
+                          }}
+                        >
+                          {excludedSelection.inherited
+                            ? t('libraryFolders.goToFolder', { folder: excludedFolderName ?? excludedSelection.blocker })
+                            : t('libraryFolders.includeFolderMenu')}
+                        </button>
+                      )}
+                    </div>
+                  ) : shouldShowLibraryPlaceholder ? (
                     <div className="flex h-full items-center justify-center text-sm text-gray-500">
                       Loading folder...
                     </div>

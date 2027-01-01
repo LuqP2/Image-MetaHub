@@ -1,8 +1,7 @@
 import type { AdvancedFilters } from '../../types';
 import { parseLocalDateFilterEndExclusive, parseLocalDateFilterStart } from '../../utils/dateFilterUtils';
 import type { LibraryQueryImage, LibraryWorkerCriteria } from './types';
-// Match folder selections captured by the store, including drive roots (C:\ -> C:).
-const normalizePath = (path: string): string => path.replace(/\\/g, '/').replace(/\/+$/, '');
+import { normalizeLibraryFolderPath as normalizePath, isLibraryFolderWithin } from '../../utils/libraryFolderExclusion';
 
 const joinPath = (base: string, relative: string) => {
   if (!relative) {
@@ -136,7 +135,7 @@ export function compileWorkerPredicate(criteria: LibraryWorkerCriteria): (image:
         let isFolderExcluded = false;
         for (let j = 0; j < excludedFolders.length; j++) {
           const excludedFolder = excludedFolders[j];
-          if (folderPath === excludedFolder || folderPath.startsWith(`${excludedFolder}/`)) {
+          if (isLibraryFolderWithin(folderPath, excludedFolder)) {
             isFolderExcluded = true;
             break;
           }

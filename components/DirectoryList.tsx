@@ -8,6 +8,7 @@ import { useFeatureAccess } from '../hooks/useFeatureAccess';
 import { getActiveDragImageIds, clearActiveDragImageIds } from './ImageGrid';
 import { clearInternalImageDragData, getInternalImageDragIds } from '../utils/internalImageDrag';
 import { getFilesystemPathComparisonKey } from '../utils/filesystemPath';
+import { getExcludedFolderAncestor, normalizeLibraryFolderPath as normalizePath } from '../utils/libraryFolderExclusion';
 
 interface DirectoryListProps {
   directories: Directory[];
@@ -26,12 +27,15 @@ interface DirectoryListProps {
   excludedFolders?: Set<string>;
   onExcludeFolder?: (path: string) => void;
   onIncludeFolder?: (path: string) => void;
+  folderToReveal?: { path: string } | null;
+  onFolderRevealHandled?: () => void;
 }
 
 interface SubfolderNode {
   name: string;
   path: string;
   relativePath: string;
+  hasSubfolders?: boolean | null;
 }
 
 interface VisibleDirectoryNode {
@@ -49,7 +53,6 @@ interface VisibleDirectoryNode {
 // where "A" sorted before "a" (#466).
 const folderNameCollator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 
-const normalizePath = (path: string) => path.replace(/\\/g, '/').replace(/\/+$/, '');
 const toForwardSlashes = (path: string) => normalizePath(path);
 const makeNodeKey = (rootId: string, relativePath: string) => `${rootId}::${relativePath === '' ? '.' : relativePath}`;
 
@@ -338,7 +341,9 @@ export default function DirectoryList({
   scanSubfolders = false,
   excludedFolders,
   onExcludeFolder,
-  onIncludeFolder
+  onIncludeFolder,
+  folderToReveal,
+  onFolderRevealHandled
 }: DirectoryListProps) {
   const { t } = useTranslation();
   const [expandedNodes, setExpandedNodes] = useState(readExpandedFolders);
@@ -347,6 +352,7 @@ export default function DirectoryList({
   const [autoMarkedNodes, setAutoMarkedNodes] = useState<Set<string>>(new Set());
   const [isExpanded, setIsExpanded] = useState(true);
   const attemptedSubfolderLoads = useRef(new Set<string>());
+  const subfolderRequests = useRef(new Map<string, symbol>());
   const [dragOverPath, setDragOverPath] = useState<string | null>(null);
   const [isTransferring, setIsTransferring] = useState(false);
   const clipboard = useImageStore(state => state.clipboard);
@@ -367,6 +373,7 @@ export default function DirectoryList({
   } | null>(null);
   const treeRef = useRef<HTMLDivElement>(null);
   const nodeRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const [pendingRevealKey, setPendingRevealKey] = useState<string | null>(null);
   const treeKeyboardActiveRef = useRef(false);
   const nativeFileDragSourceRef = useRef<NativeFileDragSource | null>(null);
   const nativeFileDragClearTimeoutRef = useRef<number | null>(null);
@@ -404,6 +411,8 @@ export default function DirectoryList({
     nodePath: string,
     rootDirectory: Directory
   ) => {
+    const request = Symbol();
+    subfolderRequests.current.set(nodeKey, request);
     try {
       setLoadingNodes(prev => {
         const next = new Set(prev);
@@ -411,22 +420,41 @@ export default function DirectoryList({
         return next;
       });
 
-      const isElectron = typeof window !== 'undefined' && (window as any).electronAPI;
-      if (isElectron && (window as any).electronAPI.listSubfolders) {
-        const result = await (window as any).electronAPI.listSubfolders(nodePath);
+      if (window.electronAPI?.listSubfolders) {
+        const result = await window.electronAPI.listSubfolders(nodePath, { includeChildPresence: true });
+        if (subfolderRequests.current.get(nodeKey) !== request) return;
 
         if (result.success) {
           const subfolders: SubfolderNode[] = (result.subfolders || [])
-            .map((subfolder: { name: string; path: string }) => ({
-              name: subfolder.name,
-              path: subfolder.path,
+            .map((subfolder) => ({
+              ...subfolder,
               relativePath: getRelativePath(rootDirectory.path, subfolder.path)
             }))
             .sort((a: SubfolderNode, b: SubfolderNode) => folderNameCollator.compare(a.name, b.name));
 
+          for (const child of subfolders) {
+            attemptedSubfolderLoads.current.delete(makeNodeKey(rootDirectory.id, child.relativePath));
+          }
           setSubfolderCache(prev => {
             const next = new Map(prev);
             next.set(nodeKey, subfolders);
+            const relativePath = getRelativePath(rootDirectory.path, nodePath);
+            if (relativePath) {
+              const parentKey = makeNodeKey(rootDirectory.id, relativePath.split('/').slice(0, -1).join('/'));
+              const siblings = next.get(parentKey);
+              if (siblings) {
+                next.set(parentKey, siblings.map((child) => child.relativePath === relativePath
+                  ? { ...child, hasSubfolders: subfolders.length > 0 }
+                  : child));
+              }
+            }
+            for (const child of subfolders) {
+              const childKey = makeNodeKey(rootDirectory.id, child.relativePath);
+              const cached = next.get(childKey);
+              if (cached && typeof child.hasSubfolders === 'boolean' && (cached.length > 0) !== child.hasSubfolders) {
+                next.delete(childKey);
+              }
+            }
             return next;
           });
         } else {
@@ -436,12 +464,27 @@ export default function DirectoryList({
     } catch (error) {
       console.error('Error loading subfolders:', error);
     } finally {
-      setLoadingNodes(prev => {
-        const next = new Set(prev);
-        next.delete(nodeKey);
-        return next;
-      });
+      if (subfolderRequests.current.get(nodeKey) === request) {
+        subfolderRequests.current.delete(nodeKey);
+        setLoadingNodes(prev => {
+          const next = new Set(prev);
+          next.delete(nodeKey);
+          return next;
+        });
+      }
     }
+  }, []);
+
+  const invalidateFolderTree = useCallback((nodeKey: string, descendantPrefix: string) => {
+    const isInBranch = (key: string) => key === nodeKey || key.startsWith(descendantPrefix);
+    for (const key of subfolderRequests.current.keys()) {
+      if (isInBranch(key)) subfolderRequests.current.delete(key);
+    }
+    for (const key of attemptedSubfolderLoads.current) {
+      if (isInBranch(key)) attemptedSubfolderLoads.current.delete(key);
+    }
+    setLoadingNodes((previous) => new Set([...previous].filter((key) => !isInBranch(key))));
+    setSubfolderCache((previous) => new Map([...previous].filter(([key]) => !isInBranch(key))));
   }, []);
 
   useEffect(() => {
@@ -506,7 +549,7 @@ export default function DirectoryList({
   const scrollNodeIntoView = useCallback((nodeKey: string) => {
     requestAnimationFrame(() => {
       const element = nodeRefs.current.get(nodeKey);
-      element?.scrollIntoView({
+      element?.scrollIntoView?.({
         block: 'nearest',
         inline: 'nearest',
       });
@@ -616,6 +659,11 @@ export default function DirectoryList({
     }
   }, [canUseFileManagement, showProModal, onUpdateDirectory, directories]);
 
+  const canExpandFolder = useCallback((key: string, hasChildren?: boolean | null) => {
+    const children = subfolderCache.get(key);
+    return children ? children.length > 0 : hasChildren !== false;
+  }, [subfolderCache]);
+
   const renderSubfolderList = useCallback((rootDirectory: Directory, parentKey: string): React.ReactNode => {
     const children = subfolderCache.get(parentKey) || [];
 
@@ -626,14 +674,17 @@ export default function DirectoryList({
       const grandchildren = subfolderCache.get(childKey) || [];
       const isSelected = isFolderSelected ? isFolderSelected(child.path) : false;
 
-      const isExcluded = excludedFolders && excludedFolders.has(normalizePath(child.path));
-
-      const hasSubfolders = isLoadingNode || !subfolderCache.has(childKey) || (subfolderCache.get(childKey)?.length ?? 0) > 0;
+      const isDirectlyExcluded = excludedFolders?.has(normalizePath(child.path));
+      const excludedAncestor = getExcludedFolderAncestor(child.path, excludedFolders);
+      const isExcluded = isDirectlyExcluded || (excludedAncestor !== undefined);
+      const hasSubfolders = canExpandFolder(childKey, child.hasSubfolders);
 
       return (
         <li key={childKey} className="py-1">
           <div
             ref={registerNodeRef(childKey)}
+            tabIndex={-1}
+            title={excludedAncestor !== undefined ? t('libraryFolders.excludedByFolder', { folder: getBasename(excludedAncestor) || '/' }) : undefined}
             className={`flex items-center cursor-pointer rounded px-2 py-1 transition-colors group ${
               isSelected
                 ? 'bg-blue-500/15 ring-1 ring-blue-500/30 hover:bg-blue-500/20'
@@ -652,6 +703,7 @@ export default function DirectoryList({
                   handleToggleNode(childKey);
                 }}
                 className="text-gray-500 hover:text-gray-300 transition-colors mr-1 flex-shrink-0"
+                aria-expanded={isExpandedNode}
                 title={isExpandedNode ? t('libraryFolders.hideSubfolders') : t('libraryFolders.showSubfolders')}
                 aria-label={isExpandedNode ? t('libraryFolders.hideSubfolders') : t('libraryFolders.showSubfolders')}
               >
@@ -660,16 +712,16 @@ export default function DirectoryList({
                 />
               </button>
             ) : (
-              <div className="w-4 mr-1 flex-shrink-0" /> // Spacer
+              <div className="w-3 mr-1 flex-shrink-0" /> // Spacer
             )}
             
             <Folder className={`w-3 h-3 mr-2 ${isExcluded ? 'text-gray-600' : isSelected ? 'text-blue-300 light:text-gray-100' : 'text-gray-400'}`} />
-            <span className={`text-sm truncate flex-1 ${isExcluded ? 'text-gray-500 line-through' : isSelected ? 'text-blue-100 light:text-gray-100' : 'text-gray-300'}`}>{child.name}</span>
+            <span className={`text-sm truncate flex-1 ${isExcluded ? 'text-gray-400 light:text-gray-600' : isSelected ? 'text-blue-100 light:text-gray-100' : 'text-gray-300'} ${isDirectlyExcluded ? 'line-through' : ''}`}>{child.name}</span>
             
             {/* Action Buttons (Visible on Hover) */}
-            <div className="flex items-center space-x-1 opacity-0 group-hover:opacity-100 transition-opacity ml-2">
+            <div className="flex items-center space-x-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity ml-2">
                 {isExcluded ? (
-                  onIncludeFolder && (
+                  isDirectlyExcluded && excludedAncestor === undefined && onIncludeFolder && (
                     <button
                         onClick={(e) => {
                             e.stopPropagation();
@@ -694,11 +746,7 @@ export default function DirectoryList({
                             onUpdateDirectory(rootDirectory.id, child.path);
                             
                             // Also refresh subfolders for this specific node
-                            setSubfolderCache(prev => {
-                              const next = new Map(prev);
-                              next.delete(childKey);
-                              return next;
-                            });
+                            invalidateFolderTree(childKey, `${childKey}/`);
                             // If it was expanded or has subfolders, reload them
                             // Even if it wasn't, checking again is good practice on refresh
                             void loadSubfolders(childKey, child.path, rootDirectory);
@@ -747,6 +795,7 @@ export default function DirectoryList({
   }, [
     dragOverPath,
     expandedNodes,
+    canExpandFolder,
     handleDragLeave,
     handleDragOver,
     handleDrop,
@@ -763,6 +812,7 @@ export default function DirectoryList({
     isIndexing,
     onUpdateDirectory,
     loadSubfolders,
+    invalidateFolderTree,
   ]);
 
   const visibleNodes = useMemo<VisibleDirectoryNode[]>(() => {
@@ -777,10 +827,7 @@ export default function DirectoryList({
 
       for (const child of children) {
         const childKey = makeNodeKey(rootDirectory.id, child.relativePath);
-        const hasSubfolders =
-          loadingNodes.has(childKey) ||
-          !subfolderCache.has(childKey) ||
-          (subfolderCache.get(childKey)?.length ?? 0) > 0;
+        const hasSubfolders = canExpandFolder(childKey, child.hasSubfolders);
         const isExpandedNode = expandedNodes.has(childKey);
 
         nodes.push({
@@ -801,10 +848,7 @@ export default function DirectoryList({
 
     for (const dir of directories) {
       const rootKey = makeNodeKey(dir.id, '');
-      const hasSubfolders =
-        loadingNodes.has(rootKey) ||
-        !subfolderCache.has(rootKey) ||
-        (subfolderCache.get(rootKey)?.length ?? 0) > 0;
+      const hasSubfolders = canExpandFolder(rootKey);
       const isExpandedNode = expandedNodes.has(rootKey);
 
       nodes.push({
@@ -823,7 +867,43 @@ export default function DirectoryList({
     }
 
     return nodes;
-  }, [directories, expandedNodes, loadingNodes, scanSubfolders, subfolderCache]);
+  }, [canExpandFolder, directories, expandedNodes, scanSubfolders, subfolderCache]);
+
+  const revealFolder = useCallback((path: string) => {
+    const rootDirectory = findRootDirectoryForPath(directories, path);
+    if (!rootDirectory) return;
+
+    const relativePath = getRelativePath(rootDirectory.path, path);
+    setIsExpanded(true);
+    if (relativePath) {
+      const parts = relativePath.split('/');
+      setExpandedNodes((previous) => {
+        const next = new Set(previous);
+        parts.forEach((_, index) => next.add(makeNodeKey(rootDirectory.id, parts.slice(0, index).join('/'))));
+        return next;
+      });
+    }
+    onToggleFolderSelection?.(path, false);
+    setPendingRevealKey(makeNodeKey(rootDirectory.id, relativePath));
+  }, [directories, onToggleFolderSelection]);
+
+  const handledReveal = useRef<typeof folderToReveal>(null);
+  useEffect(() => {
+    if (!folderToReveal || handledReveal.current === folderToReveal) return;
+    handledReveal.current = folderToReveal;
+    revealFolder(folderToReveal.path);
+    onFolderRevealHandled?.();
+  }, [folderToReveal, onFolderRevealHandled, revealFolder]);
+
+  useEffect(() => {
+    if (!pendingRevealKey) return;
+    const row = nodeRefs.current.get(pendingRevealKey);
+    if (!row) return;
+    treeKeyboardActiveRef.current = true;
+    row.focus({ preventScroll: true });
+    scrollNodeIntoView(pendingRevealKey);
+    setPendingRevealKey(null);
+  }, [isExpanded, pendingRevealKey, scrollNodeIntoView, visibleNodes]);
 
   useEffect(() => {
     if (!scanSubfolders || !isExpanded || !window.electronAPI?.listSubfolders) return;
@@ -831,7 +911,7 @@ export default function DirectoryList({
     // Nested folders appear here after the listing for their parent comes back.
     const attempted = attemptedSubfolderLoads.current;
     for (const node of visibleNodes) {
-      if (!node.isExpanded || subfolderCache.has(node.key) || loadingNodes.has(node.key) || attempted.has(node.key)) {
+      if (!node.isExpanded || !node.hasSubfolders || subfolderCache.has(node.key) || loadingNodes.has(node.key) || attempted.has(node.key)) {
         continue;
       }
       attempted.add(node.key);
@@ -965,6 +1045,8 @@ export default function DirectoryList({
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [handleToggleNode, onToggleFolderSelection, scanSubfolders, selectedFolders, visibleNodes]);
 
+  const contextExcludedAncestor = contextMenu ? getExcludedFolderAncestor(contextMenu.path, excludedFolders) : undefined;
+
   return (
     <div
       ref={treeRef}
@@ -1055,25 +1137,29 @@ export default function DirectoryList({
                 ? Math.max(0, Math.min(100, (progressEntry.current / progressEntry.total) * 100))
                 : 0;
               
-              // Determine if we should show the expander
-              // Show if loading, or if not yet loaded (not in cache), or if loaded and has children
-              const hasSubfolders = isRootLoading || !subfolderCache.has(rootKey) || (subfolderCache.get(rootKey)?.length ?? 0) > 0;
+              const hasSubfolders = canExpandFolder(rootKey);
+              const isRootDirectlyExcluded = excludedFolders?.has(normalizePath(dir.path));
+              const rootExcludedAncestor = getExcludedFolderAncestor(dir.path, excludedFolders);
+              const isRootExcluded = isRootDirectlyExcluded || (rootExcludedAncestor !== undefined);
 
               return (
                 <li key={dir.id}>
                   <div
                     ref={registerNodeRef(rootKey)}
-                    className={`relative overflow-hidden flex items-center justify-between p-2 rounded-md transition-colors ${
+                    tabIndex={-1}
+                    className={`group relative flex min-h-8 cursor-pointer items-center justify-between rounded px-2 py-1 transition-colors ${
                       isRootSelected
                         ? 'bg-blue-500/15 ring-1 ring-blue-500/30 hover:bg-blue-500/20'
-                        : 'bg-gray-800 hover:bg-gray-700/50'
+                        : 'hover:bg-gray-700/50 focus-within:bg-gray-700/50'
                     } ${dragOverPath === normalizePath(dir.path) ? 'ring-2 ring-blue-400 bg-blue-500/20' : ''}`}
                     onDragOver={(e) => handleDragOver(e, dir.path)}
+                    onClick={(e) => handleFolderClick(dir.path, e)}
+                    onContextMenu={(e) => handleContextMenu(e, dir.path)}
                     onDragLeave={handleDragLeave}
                     onDrop={(e) => handleDrop(e, dir.path, dir.id)}
                   >
                     {progressEntry && (
-                      <div className="absolute inset-0 pointer-events-none">
+                      <div className="absolute inset-0 overflow-hidden rounded pointer-events-none">
                         {isScanning ? (
                           <div className="absolute inset-0 bg-blue-400/8 animate-pulse" />
                         ) : (
@@ -1088,27 +1174,29 @@ export default function DirectoryList({
                     <div className="relative z-10 flex items-center overflow-hidden flex-1 min-w-0">
                       {hasSubfolders ? (
                         <button
-                          onClick={() => handleToggleNode(rootKey)}
-                          className="text-gray-400 hover:text-gray-300 transition-colors flex-shrink-0"
+                          onClick={(e) => { e.stopPropagation(); handleToggleNode(rootKey); }}
+                          className="mr-1 text-gray-500 hover:text-gray-300 transition-colors flex-shrink-0"
+                          aria-expanded={isRootExpanded && scanSubfolders}
                           title={isRootExpanded ? t('libraryFolders.hideSubfolders') : t('libraryFolders.showSubfolders')}
                           aria-label={isRootExpanded ? t('libraryFolders.hideSubfolders') : t('libraryFolders.showSubfolders')}
                         >
                           <ChevronDown
-                            className={`w-4 h-4 transition-transform ${isRootExpanded ? 'rotate-0' : '-rotate-90'}`}
+                            className={`w-3 h-3 transition-transform ${isRootExpanded ? 'rotate-0' : '-rotate-90'}`}
                           />
                         </button>
                       ) : (
-                        <div className="w-4 h-4 ml-1 flex-shrink-0" /> // Spacer
+                        <div className="w-3 mr-1 flex-shrink-0" /> // Spacer
                       )}
                       
-                      <FolderOpen className={`w-4 h-4 flex-shrink-0 ml-1 ${isRootSelected ? 'text-blue-300 light:text-gray-100' : 'text-gray-400'}`} />
+                      <FolderOpen className={`w-3.5 h-3.5 mr-2 flex-shrink-0 ${isRootExcluded ? 'text-gray-500' : isRootSelected ? 'text-blue-300 light:text-gray-100' : 'text-gray-400'}`} />
                       <button
                         onClick={(e) => handleFolderClick(dir.path, e)}
-                        onContextMenu={(e) => handleContextMenu(e, dir.path)}
-                        className={`ml-2 text-sm truncate text-left transition-colors flex-1 ${
-                          isRootSelected ? 'text-blue-100 light:text-gray-100' : 'text-gray-300 hover:text-gray-100'
-                        }`}
-                        title={t('libraryFolders.selectPath', { path: dir.path })}
+                        className={`text-sm font-medium truncate text-left transition-colors flex-1 ${
+                          isRootExcluded ? 'text-gray-400 light:text-gray-600' : isRootSelected ? 'text-blue-100 light:text-gray-100' : 'text-gray-300'
+                        } ${isRootDirectlyExcluded ? 'line-through' : ''}`}
+                        title={rootExcludedAncestor !== undefined
+                          ? t('libraryFolders.excludedByFolder', { folder: getBasename(rootExcludedAncestor) || '/' })
+                          : t('libraryFolders.selectPath', { path: dir.path })}
                       >
                         {dir.name}
                       </button>
@@ -1123,73 +1211,86 @@ export default function DirectoryList({
                           {isScanning ? (phaseLabel ? '' : t('libraryFolders.scanning')) : `${Math.round(progressPercent)}%`}
                         </span>
                       )}
-                      <button
-                        onClick={() => {
-                            onUpdateDirectory(dir.id);
-                            // Also refresh subfolders
-                            setSubfolderCache(prev => {
-                                const next = new Map(prev);
-                                next.delete(rootKey);
-                                return next;
-                            });
-                            void loadSubfolders(rootKey, dir.path, dir);
-                        }}
-                        disabled={isIndexing || isRefreshing}
-                        className={`transition-colors ${
-                          isRefreshing
-                            ? 'text-gray-200'
-                            : isIndexing
+                      <div className={`flex items-center space-x-2 transition-opacity ${
+                        isRefreshing || progressEntry ? '' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
+                      }`}>
+                        {isRootDirectlyExcluded && rootExcludedAncestor === undefined && onIncludeFolder && (
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); onIncludeFolder(dir.path); }}
+                            disabled={isIndexing}
+                            className="text-gray-400 hover:text-gray-100 disabled:opacity-50"
+                            title={t('libraryFolders.includeFolder')}
+                            aria-label={t('libraryFolders.includeFolder')}
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        <button
+                          onClick={(e) => {
+                              e.stopPropagation();
+                              onUpdateDirectory(dir.id);
+                              // Also refresh subfolders
+                              invalidateFolderTree(rootKey, `${dir.id}::`);
+                              void loadSubfolders(rootKey, dir.path, dir);
+                          }}
+                          disabled={isIndexing || isRefreshing}
+                          className={`transition-colors ${
+                            isRefreshing
+                              ? 'text-gray-200'
+                              : isIndexing
+                                ? 'text-gray-600 cursor-not-allowed'
+                                : 'text-gray-400 hover:text-gray-50'
+                          }`}
+                          title={
+                            isRefreshing
+                              ? t('libraryFolders.refreshingFolder')
+                              : isIndexing
+                                ? t('libraryFolders.refreshBlockedIndexing')
+                                : t('libraryFolders.refreshFolder')
+                          }
+                          aria-label={
+                            isRefreshing
+                              ? t('libraryFolders.refreshingFolder')
+                              : isIndexing
+                                ? t('libraryFolders.refreshBlockedIndexing')
+                                : t('libraryFolders.refreshFolder')
+                          }
+                        >
+                          <RotateCcw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+                        </button>
+                        <button
+                          onClick={(e) => { e.stopPropagation(); onRemoveDirectory(dir.id); }}
+                          disabled={isIndexing || isRefreshing}
+                          className={`transition-colors ${
+                            isRefreshing || isIndexing
                               ? 'text-gray-600 cursor-not-allowed'
-                              : 'text-gray-400 hover:text-gray-50'
-                        }`}
-                        title={
-                          isRefreshing
-                            ? t('libraryFolders.refreshingFolder')
-                            : isIndexing
-                              ? t('libraryFolders.refreshBlockedIndexing')
-                              : t('libraryFolders.refreshFolder')
-                        }
-                        aria-label={
-                          isRefreshing
-                            ? t('libraryFolders.refreshingFolder')
-                            : isIndexing
-                              ? t('libraryFolders.refreshBlockedIndexing')
-                              : t('libraryFolders.refreshFolder')
-                        }
-                      >
-                        <RotateCcw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
-                      </button>
-                      <button
-                        onClick={() => onRemoveDirectory(dir.id)}
-                        disabled={isIndexing || isRefreshing}
-                        className={`transition-colors ${
-                          isRefreshing || isIndexing
-                            ? 'text-gray-600 cursor-not-allowed'
-                            : 'text-gray-400 hover:text-red-500'
-                        }`}
-                        title={
-                          isRefreshing
-                            ? t('libraryFolders.removeBlockedRefreshing')
-                            : isIndexing
-                              ? t('libraryFolders.removeBlockedIndexing')
+                              : 'text-gray-400 hover:text-red-500'
+                          }`}
+                          title={
+                            isRefreshing
+                              ? t('libraryFolders.removeBlockedRefreshing')
+                              : isIndexing
+                                ? t('libraryFolders.removeBlockedIndexing')
+                                : t('libraryFolders.removeFolder')
+                          }
+                          aria-label={
+                            isRefreshing || isIndexing
+                              ? t('libraryFolders.removeBlocked')
                               : t('libraryFolders.removeFolder')
-                        }
-                        aria-label={
-                          isRefreshing || isIndexing
-                            ? t('libraryFolders.removeBlocked')
-                            : t('libraryFolders.removeFolder')
-                        }
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                          }
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
                   </div>
 
                   {isRootExpanded && hasSubfolders && (
-                    <div className="ml-4 mt-1 space-y-1 border-l-2 border-gray-700 pl-2">
+                    <div className="ml-4 mt-1 space-y-1 border-l border-gray-700 pl-2">
                       {scanSubfolders ? (
                         <>
-                          <ul className="ml-3 space-y-1">
+                          <ul className="space-y-1">
                             {isRootLoading ? (
                               <li className="text-xs text-gray-500 italic py-1">{t('libraryFolders.loadingSubfolders')}</li>
                             ) : rootChildren.length > 0 ? (
@@ -1416,7 +1517,20 @@ export default function DirectoryList({
 
           <div className="h-px bg-gray-700 my-1" />
 
-          {excludedFolders?.has(normalizePath(contextMenu.path)) ? (
+          {contextExcludedAncestor !== undefined ? (
+            findRootDirectoryForPath(directories, contextExcludedAncestor) && (
+              <button
+                className="w-full px-4 py-2 text-left text-sm text-gray-300 hover:bg-gray-700 flex items-center gap-2"
+                onClick={() => {
+                  setContextMenu(null);
+                  revealFolder(contextExcludedAncestor);
+                }}
+              >
+                <FolderOpen className="w-4 h-4" />
+                {t('libraryFolders.goToFolder', { folder: getBasename(contextExcludedAncestor) || '/' })}
+              </button>
+            )
+          ) : excludedFolders?.has(normalizePath(contextMenu.path)) ? (
             onIncludeFolder && (
               <button
                 className="w-full px-4 py-2 text-left text-sm text-gray-300 hover:bg-gray-700 flex items-center gap-2"

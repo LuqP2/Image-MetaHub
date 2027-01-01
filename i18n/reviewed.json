@@ -1,5 +1,9 @@
 {
   "es": {
+    "libraryFolders.excludedFolderEmpty": "015f081964d1f9ac3d2fb91782948592be85088cb9f79ad5e555bd8bc96c50bd",
+    "libraryFolders.excludedFoldersEmpty": "da856670927bfb3bb5c269ae96d4d19fbc9f3e62a77f7417cc8db00deed6d5d0",
+    "libraryFolders.excludedByFolder": "2878ef4464f74cd2c5fa9c1406825cd2a7475e49d7f8bc32df7d9c52df3536f4",
+    "libraryFolders.goToFolder": "d28b82a23d0c317ef3991cc140f8a88a7569c53d27f3bff0eb25c5dac37d4892",
     "settings.appearance.appearance": "3907fa7f80722a6fc58cd8c1bd30abf7638095d6774f183b6e831b7093957d1b",
     "settings.appearance.availableThemes": "3dcfb9824d74ec10075ce40ca1979fa8d4ce70d8ebc914b524247d6c261138cd",
     "settings.appearance.chooseTheAppThemeAndMotionPreferences": "11013591601c7a130a728c1a87d7bd7c04562c9d6ee762a93702a361b4923f27",
@@ -4146,6 +4150,10 @@
     "promptLibrary.folderEmpty": "3043f9fa4d316295c4a6977f9ff3c2f1ea8fb2a1a0bb1822b189495668f4bab9"
   },
   "pt-BR": {
+    "libraryFolders.excludedFolderEmpty": "015f081964d1f9ac3d2fb91782948592be85088cb9f79ad5e555bd8bc96c50bd",
+    "libraryFolders.excludedFoldersEmpty": "da856670927bfb3bb5c269ae96d4d19fbc9f3e62a77f7417cc8db00deed6d5d0",
+    "libraryFolders.excludedByFolder": "2878ef4464f74cd2c5fa9c1406825cd2a7475e49d7f8bc32df7d9c52df3536f4",
+    "libraryFolders.goToFolder": "d28b82a23d0c317ef3991cc140f8a88a7569c53d27f3bff0eb25c5dac37d4892",
     "licensing.trial.connection": "00f560d14789b6b5e42afc85b1738890ad4d5bb7399391681539f7508eea885a",
     "licensing.trial.recover": "7884b5ff790d47e2ab1f1cfc8bad26b260220c1c262eb130d23e8e5421c4ffc2",
     "licensing.trial.clock": "cd91abb0417698186bb66f3fe705856963d5f1f666db472be443243b3a38ff38",
@@ -8295,6 +8303,10 @@
     "promptLibrary.folderEmpty": "3043f9fa4d316295c4a6977f9ff3c2f1ea8fb2a1a0bb1822b189495668f4bab9"
   },
   "ja": {
+    "libraryFolders.excludedFolderEmpty": "015f081964d1f9ac3d2fb91782948592be85088cb9f79ad5e555bd8bc96c50bd",
+    "libraryFolders.excludedFoldersEmpty": "da856670927bfb3bb5c269ae96d4d19fbc9f3e62a77f7417cc8db00deed6d5d0",
+    "libraryFolders.excludedByFolder": "2878ef4464f74cd2c5fa9c1406825cd2a7475e49d7f8bc32df7d9c52df3536f4",
+    "libraryFolders.goToFolder": "d28b82a23d0c317ef3991cc140f8a88a7569c53d27f3bff0eb25c5dac37d4892",
     "settings.appearance.appearance": "3907fa7f80722a6fc58cd8c1bd30abf7638095d6774f183b6e831b7093957d1b",
     "settings.appearance.availableThemes": "3dcfb9824d74ec10075ce40ca1979fa8d4ce70d8ebc914b524247d6c261138cd",
     "settings.appearance.chooseTheAppThemeAndMotionPreferences": "11013591601c7a130a728c1a87d7bd7c04562c9d6ee762a93702a361b4923f27",
@@ -12441,6 +12453,10 @@
     "promptLibrary.folderEmpty": "3043f9fa4d316295c4a6977f9ff3c2f1ea8fb2a1a0bb1822b189495668f4bab9"
   },
   "de": {
+    "libraryFolders.excludedFolderEmpty": "015f081964d1f9ac3d2fb91782948592be85088cb9f79ad5e555bd8bc96c50bd",
+    "libraryFolders.excludedFoldersEmpty": "da856670927bfb3bb5c269ae96d4d19fbc9f3e62a77f7417cc8db00deed6d5d0",
+    "libraryFolders.excludedByFolder": "2878ef4464f74cd2c5fa9c1406825cd2a7475e49d7f8bc32df7d9c52df3536f4",
+    "libraryFolders.goToFolder": "d28b82a23d0c317ef3991cc140f8a88a7569c53d27f3bff0eb25c5dac37d4892",
     "settings.appearance.appearance": "3907fa7f80722a6fc58cd8c1bd30abf7638095d6774f183b6e831b7093957d1b",
     "settings.appearance.availableThemes": "3dcfb9824d74ec10075ce40ca1979fa8d4ce70d8ebc914b524247d6c261138cd",
     "settings.appearance.chooseTheAppThemeAndMotionPreferences": "11013591601c7a130a728c1a87d7bd7c04562c9d6ee762a93702a361b4923f27",
@@ -16587,6 +16603,10 @@
     "promptLibrary.folderEmpty": "3043f9fa4d316295c4a6977f9ff3c2f1ea8fb2a1a0bb1822b189495668f4bab9"
   },
   "fr": {
+    "libraryFolders.excludedFolderEmpty": "015f081964d1f9ac3d2fb91782948592be85088cb9f79ad5e555bd8bc96c50bd",
+    "libraryFolders.excludedFoldersEmpty": "da856670927bfb3bb5c269ae96d4d19fbc9f3e62a77f7417cc8db00deed6d5d0",
+    "libraryFolders.excludedByFolder": "2878ef4464f74cd2c5fa9c1406825cd2a7475e49d7f8bc32df7d9c52df3536f4",
+    "libraryFolders.goToFolder": "d28b82a23d0c317ef3991cc140f8a88a7569c53d27f3bff0eb25c5dac37d4892",
     "settings.appearance.appearance": "3907fa7f80722a6fc58cd8c1bd30abf7638095d6774f183b6e831b7093957d1b",
     "settings.appearance.availableThemes": "3dcfb9824d74ec10075ce40ca1979fa8d4ce70d8ebc914b524247d6c261138cd",
     "settings.appearance.chooseTheAppThemeAndMotionPreferences": "11013591601c7a130a728c1a87d7bd7c04562c9d6ee762a93702a361b4923f27",
@@ -20733,6 +20753,10 @@
     "promptLibrary.folderEmpty": "3043f9fa4d316295c4a6977f9ff3c2f1ea8fb2a1a0bb1822b189495668f4bab9"
   },
   "ko": {
+    "libraryFolders.excludedFolderEmpty": "015f081964d1f9ac3d2fb91782948592be85088cb9f79ad5e555bd8bc96c50bd",
+    "libraryFolders.excludedFoldersEmpty": "da856670927bfb3bb5c269ae96d4d19fbc9f3e62a77f7417cc8db00deed6d5d0",
+    "libraryFolders.excludedByFolder": "2878ef4464f74cd2c5fa9c1406825cd2a7475e49d7f8bc32df7d9c52df3536f4",
+    "libraryFolders.goToFolder": "d28b82a23d0c317ef3991cc140f8a88a7569c53d27f3bff0eb25c5dac37d4892",
     "settings.appearance.appearance": "3907fa7f80722a6fc58cd8c1bd30abf7638095d6774f183b6e831b7093957d1b",
     "settings.appearance.availableThemes": "3dcfb9824d74ec10075ce40ca1979fa8d4ce70d8ebc914b524247d6c261138cd",
     "settings.appearance.chooseTheAppThemeAndMotionPreferences": "11013591601c7a130a728c1a87d7bd7c04562c9d6ee762a93702a361b4923f27",
@@ -24879,6 +24903,10 @@
     "promptLibrary.folderEmpty": "3043f9fa4d316295c4a6977f9ff3c2f1ea8fb2a1a0bb1822b189495668f4bab9"
   },
   "zh-CN": {
+    "libraryFolders.excludedFolderEmpty": "015f081964d1f9ac3d2fb91782948592be85088cb9f79ad5e555bd8bc96c50bd",
+    "libraryFolders.excludedFoldersEmpty": "da856670927bfb3bb5c269ae96d4d19fbc9f3e62a77f7417cc8db00deed6d5d0",
+    "libraryFolders.excludedByFolder": "2878ef4464f74cd2c5fa9c1406825cd2a7475e49d7f8bc32df7d9c52df3536f4",
+    "libraryFolders.goToFolder": "d28b82a23d0c317ef3991cc140f8a88a7569c53d27f3bff0eb25c5dac37d4892",
     "settings.appearance.appearance": "3907fa7f80722a6fc58cd8c1bd30abf7638095d6774f183b6e831b7093957d1b",
     "settings.appearance.availableThemes": "3dcfb9824d74ec10075ce40ca1979fa8d4ce70d8ebc914b524247d6c261138cd",
     "settings.appearance.chooseTheAppThemeAndMotionPreferences": "11013591601c7a130a728c1a87d7bd7c04562c9d6ee762a93702a361b4923f27",
@@ -29025,6 +29053,10 @@
     "promptLibrary.folderEmpty": "3043f9fa4d316295c4a6977f9ff3c2f1ea8fb2a1a0bb1822b189495668f4bab9"
   },
   "zh-TW": {
+    "libraryFolders.excludedFolderEmpty": "015f081964d1f9ac3d2fb91782948592be85088cb9f79ad5e555bd8bc96c50bd",
+    "libraryFolders.excludedFoldersEmpty": "da856670927bfb3bb5c269ae96d4d19fbc9f3e62a77f7417cc8db00deed6d5d0",
+    "libraryFolders.excludedByFolder": "2878ef4464f74cd2c5fa9c1406825cd2a7475e49d7f8bc32df7d9c52df3536f4",
+    "libraryFolders.goToFolder": "d28b82a23d0c317ef3991cc140f8a88a7569c53d27f3bff0eb25c5dac37d4892",
     "settings.appearance.appearance": "3907fa7f80722a6fc58cd8c1bd30abf7638095d6774f183b6e831b7093957d1b",
     "settings.appearance.availableThemes": "3dcfb9824d74ec10075ce40ca1979fa8d4ce70d8ebc914b524247d6c261138cd",
     "settings.appearance.chooseTheAppThemeAndMotionPreferences": "11013591601c7a130a728c1a87d7bd7c04562c9d6ee762a93702a361b4923f27",
